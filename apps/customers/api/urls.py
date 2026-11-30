@@ -21,4 +21,5 @@ urlpatterns = [
     path('<int:pk>/links/', links.CustomerLinksView.as_view(), name='customer-links'),
     path('links/<int:pk>/', links.LinkView.as_view(), name='customer-link'),
     path('links/<int:pk>/end/', links.LinkEndView.as_view(), name='customer-link-end'),
+    path('<int:pk>/business/', links.BusinessOnNumberView.as_view(), name='customer-business-on-number'),
 ]

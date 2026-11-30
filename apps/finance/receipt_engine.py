@@ -114,7 +114,7 @@ class ReceiptEngine:
         org = getattr(job, 'customer', None)
         if org is not None and org.customer_type in ('BUSINESS', 'INSTITUTION'):
             customer_name = org.company_name or customer_name
-            phone = org.phone or phone
+            phone = org.contact_phone or phone   # its rep's when it has none (30 Nov 2026)
             company_name = ''   # the name above is the company: not twice
 
         # ── VAT calculation ───────────────────────────────────────────
@@ -548,7 +548,7 @@ class ReceiptEngine:
         if job.customer:
             return (
                 job.customer.display_name or 'Customer',
-                getattr(job.customer, 'phone', '') or walk_in_phone,
+                getattr(job.customer, 'contact_phone', '') or walk_in_phone,
             )
         # No record, but the job is linked to a WhatsApp chat (11 Nov 2026):
         # the chat names them, so the receipt can always be matched to the

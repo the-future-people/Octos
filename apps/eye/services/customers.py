@@ -130,7 +130,7 @@ def customer(customer_id) -> dict:
         gap = round((agg['last'] - agg['first']).days / (agg['n'] - 1))
     return {
         'id': c.pk, 'name': c.display_name, 'business': c.customer_type != 'INDIVIDUAL',
-        'phone': c.phone, 'branch': c.branch.name if c.branch_id else '',
+        'phone': c.contact_phone, 'branch': c.branch.name if c.branch_id else '',
         'since': c.created_at.date().isoformat(),
         'spend': c.total_spend, 'visits': c.visit_count, 'usual_gap_days': gap,
         'last_job': agg['last'].isoformat() if agg['last'] else None,

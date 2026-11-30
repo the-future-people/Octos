@@ -960,10 +960,32 @@ class ConversationQuotePriceView(APIView):
         return Response(quotes.preview(conversation, lines))
 
 
+class ConversationQuoteForView(APIView):
+    """
+    GET /api/v1/communications/<id>/quote/for/   who a proforma can go to (30 Nov 2026):
+    {person: {id, name} or null, businesses: [{id, name}]}, the businesses the
+    chat's customer represents, so the Quote panel can offer "Send as".
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        from apps.communications.assistant.proformas import businesses_of, find_customer
+        conversation = _visible(request, pk)
+        if conversation is None:
+            return _not_found()
+        who = find_customer(conversation)
+        person = who if who is not None and who.customer_type == 'INDIVIDUAL' else None
+        return Response({
+            'person': {'id': person.pk, 'name': person.full_name} if person else None,
+            'businesses': [{'id': b.pk, 'name': b.display_name} for b in businesses_of(person)],
+        })
+
+
 class ConversationQuoteSendView(APIView):
     """
     POST /api/v1/communications/<id>/quote/send/
-    {lines, how: link|counter|proforma, pdf: bool, customer: {...} for a proforma to someone new}
+    {lines, how: link|counter|proforma, pdf: bool, customer: {...} for a proforma to someone new,
+     for_business: the id of a business the chat's customer reps, for a proforma in its name}
     """
     permission_classes = [IsAuthenticated]
 
@@ -978,7 +1000,8 @@ class ConversationQuoteSendView(APIView):
         customer = request.data.get('customer')
         result = quotes.send(conversation, request.user, lines, str(request.data.get('how') or ''),
                              pdf=request.data.get('pdf', True) not in (False, 'false', 0, '0'),
-                             customer=customer if isinstance(customer, dict) else None)
+                             customer=customer if isinstance(customer, dict) else None,
+                             for_business=str(request.data.get('for_business') or ''))
         if result.get('needs_customer_details'):
             return Response({'needs_customer': True,
                              'detail': 'A proforma goes to a registered customer. Add their name to register them.'},

@@ -276,7 +276,7 @@ class JobListSerializer(serializers.ModelSerializer):
         sent it. Nothing here reaches the counter — that is the attendant's
         and the cashier's ground.
         """
-        return obj.customer.phone if obj.customer else None
+        return obj.customer.contact_phone if obj.customer else None
 
     def get_intake_by_name(self, obj):
         return obj.intake_by.full_name if obj.intake_by else None
@@ -428,7 +428,7 @@ class JobDetailSerializer(serializers.ModelSerializer):
         sent it. Nothing here reaches the counter — that is the attendant's
         and the cashier's ground.
         """
-        return obj.customer.phone if obj.customer else None
+        return obj.customer.contact_phone if obj.customer else None
 
     def get_intake_by_name(self, obj):
         return obj.intake_by.full_name if obj.intake_by else None
@@ -772,7 +772,7 @@ class JobCreateSerializer(serializers.ModelSerializer):
         if validated_data['job_type'] == 'PRODUCTION':
             customer = validated_data.get('customer')
             person = validated_data.get('ordered_by')
-            if not ((customer and customer.phone) or (person and person.phone)):
+            if not ((customer and customer.contact_phone) or (person and person.phone)):
                 raise serializers.ValidationError({
                     'customer': (
                         "Production work needs the customer's name and phone, "

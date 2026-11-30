@@ -41,7 +41,10 @@ def recorded_by(job):
 
 def contact_phone(job):
     """A number to send the receipt to: the customer's, else the chat's."""
-    if getattr(job, 'customer_id', None) and getattr(job.customer, 'phone', ''):
-        return job.customer.phone
+    if getattr(job, 'customer_id', None):
+        # A business on its rep's number has his (30 Nov 2026).
+        number = getattr(job.customer, 'contact_phone', None) or getattr(job.customer, 'phone', '')
+        if number:
+            return number
     who = _chat(job)
     return who[1] if who else ''

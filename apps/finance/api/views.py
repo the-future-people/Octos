@@ -3336,7 +3336,7 @@ class WalletBalanceListView(APIView):
             {
                 'customer_id'  : c.pk,
                 'name'         : c.full_name,
-                'phone'        : c.phone,
+                'phone'        : c.contact_phone,
                 'company_name' : c.company_name,
                 'balance'      : str(c.wallet_balance),
                 'last_activity': c.wallet_last_activity_at,

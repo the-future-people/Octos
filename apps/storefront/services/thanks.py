@@ -108,7 +108,7 @@ def chats_served_today(branch, day):
                 .values_list('customer', flat=True))
     for customer in served_today(branch, day):
         job = today.filter(customer=customer).order_by('-created_at').first()
-        add(thread_for(customer.phone) or thread_for(customer.secondary_phone), customer, job)
+        add(thread_for(customer.contact_phone) or thread_for(customer.secondary_phone), customer, job)
     linked = (Conversation.objects
               .filter(channel=Conversation.WHATSAPP, branch__isnull=True, jobs__in=today)
               .distinct())

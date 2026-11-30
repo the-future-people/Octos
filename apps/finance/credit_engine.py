@@ -442,7 +442,7 @@ class CreditEngine:
 
         completeness = 0
         if customer.first_name and customer.last_name: completeness += 5
-        if customer.phone:                             completeness += 5
+        if customer.contact_phone:                     completeness += 5
         if customer.company_name:                      completeness += 5
         if customer.address:                            completeness += 5
         completeness_score = completeness

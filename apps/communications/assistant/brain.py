@@ -233,8 +233,9 @@ TOOL_SPECS = [
                        "pages or width_in/height_in, addon_codes), no files needed. Finds the customer's "
                        "record; if there is none it returns needs_customer_details, and you ask for exactly "
                        "that and call again with customer: first_name and last_name for a person, or "
-                       "company_name and contact_person for a business. Returns the proforma number, "
-                       "lines, total and the date it is valid until.",
+                       "company_name and contact_person for a business. For a business the customer reps, "
+                       "set for_business to its name: the proforma goes in its name. Returns the proforma "
+                       "number, lines, total and the date it is valid until.",
         'input_schema': {'type': 'object', 'properties': {
             'lines': {'type': 'array', 'items': {'type': 'object', 'properties': {
                 'service_code': {'type': 'string'},
@@ -246,7 +247,23 @@ TOOL_SPECS = [
                 'first_name': {'type': 'string'}, 'last_name': {'type': 'string'},
                 'company_name': {'type': 'string'}, 'contact_person': {'type': 'string'},
             }},
+            'for_business': {'type': 'string'},
         }, 'required': ['lines']},
+    },
+    {
+        'name': 'set_up_business',
+        'description': "The customer wants their business or institution used (\"use my company\", \"put it "
+                       "under my firm\") and it isn't among their businesses yet: register it on this chat's "
+                       "number with them as its rep. Needs its name and address; if we don't know who the "
+                       "customer is, it returns needs_customer_details and you ask for their own first and last "
+                       "name and call again with them.",
+        'input_schema': {'type': 'object', 'properties': {
+            'company_name': {'type': 'string'},
+            'address': {'type': 'string'},
+            'kind': {'type': 'string', 'enum': ['business', 'institution']},
+            'first_name': {'type': 'string'},
+            'last_name': {'type': 'string'},
+        }, 'required': ['company_name']},
     },
     {
         'name': 'use_phone_number',
@@ -885,7 +902,13 @@ def _run_tool(name, args, ctx):
         return _what_is_this(ctx, args)
     if name == 'send_proforma':
         from apps.communications.assistant import proformas
-        return proformas.send_proforma(ctx.conversation, args.get('lines') or [], args.get('customer') or {})
+        return proformas.send_proforma(ctx.conversation, args.get('lines') or [], args.get('customer') or {},
+                                       for_business=args.get('for_business') or '')
+    if name == 'set_up_business':
+        from apps.communications.assistant import proformas
+        return proformas.set_up_business(ctx.conversation, args.get('company_name') or '', args.get('address') or '',
+                                         kind=args.get('kind') or 'business', first_name=args.get('first_name') or '',
+                                         last_name=args.get('last_name') or '')
     if name == 'customer_declined_details':
         # A "no thanks": Octos waits 30 days before asking again (regulars.py).
         from apps.spine import kinds

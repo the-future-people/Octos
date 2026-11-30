@@ -380,7 +380,7 @@ def ready_text(job):
 
 def tell_ready(job):
     """A printed-ahead order is done: on WhatsApp if their window is open, else SMS. Never raises."""
-    if not (job.counter_code and job.print_ahead and job.customer_id and job.customer.phone):
+    if not (job.counter_code and job.print_ahead and job.customer_id and job.customer.contact_phone):
         return None
     if job.arrived_at:
         return None                      # they're standing there
@@ -388,7 +388,7 @@ def tell_ready(job):
         from apps.communications.services.whatsapp_outbound import try_send_text
         from apps.storefront.services.sms import send_sms
         body = ready_text(job)
-        return try_send_text(job.customer.phone, body, 'counter_ready') or send_sms(job.customer.phone, body, kind='counter_ready')
+        return try_send_text(job.customer.contact_phone, body, 'counter_ready') or send_sms(job.customer.contact_phone, body, kind='counter_ready')
     except Exception:
         logger.exception('Could not tell %s it is ready', job.job_number)
         return None

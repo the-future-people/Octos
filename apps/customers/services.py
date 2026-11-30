@@ -110,7 +110,12 @@ def edit_customer(*, pk: int, user, data: dict) -> CustomerProfile:
             errors[field] = f'Field "{field}" is not editable.'
             continue
 
-        if field == 'phone':
+        if field == 'phone' and not new_value:
+            # Only a business with someone's number to use may go without one (30 Nov 2026).
+            if customer.customer_type == 'INDIVIDUAL' or not customer.members.filter(ended_at__isnull=True).exists():
+                errors['phone'] = 'A phone number is needed.'
+                continue
+        if field == 'phone' and new_value:
             if CustomerProfile.objects.filter(phone=new_value).exclude(pk=pk).exists():
                 errors['phone'] = 'A customer with this phone number already exists.'
                 continue

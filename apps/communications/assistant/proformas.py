@@ -36,6 +36,9 @@ def find_customer(conversation):
     return CustomerProfile.objects.filter(phone__in=forms).first()
 
 
+TITLES = {'mr': 'MR', 'mrs': 'MRS', 'ms': 'MS', 'miss': 'MISS', 'dr': 'DR', 'prof': 'PROF', 'rev': 'REV'}
+
+
 def _register(conversation, details):
     """A customer record from the least a proforma needs, linked to the chat; None if too little."""
     from apps.customers.models import CustomerProfile
@@ -44,11 +47,22 @@ def _register(conversation, details):
     company = (details.get('company_name') or '').strip()
     contact = (details.get('contact_person') or '').strip()
     if company and contact:
+        # The number is the person's, the business borrows it (30 Nov 2026):
+        # the chat is the person's record, the proforma the business's.
+        from apps.customers.businesses import register_on_number
         bits = contact.split()
-        customer = CustomerProfile.objects.create(
-            phone=conversation.contact_phone, customer_type=CustomerProfile.BUSINESS, company_name=company,
+        title = TITLES.get(bits[0].rstrip('.').lower(), '') if len(bits) > 1 else ''
+        if title:
+            bits = bits[1:]
+        person = CustomerProfile.objects.create(
+            phone=conversation.contact_phone, customer_type=CustomerProfile.INDIVIDUAL, title=title,
             first_name=bits[0] if bits else '', last_name=' '.join(bits[1:]),
             notes='Registered by Octos on WhatsApp, for a proforma.')
+        type(conversation).objects.filter(pk=conversation.pk).update(customer=person)
+        conversation.customer = person
+        business = register_on_number(person, company, details.get('address') or '', via='Octos on WhatsApp')
+        _noted(conversation, person, business)
+        return business
     elif first and last:
         customer = CustomerProfile.objects.create(
             phone=conversation.contact_phone, customer_type=CustomerProfile.INDIVIDUAL,
@@ -91,7 +105,83 @@ def _raw_lines(lines):
     return raw
 
 
-def send_proforma(conversation, lines, customer_details=None, sent_by=None):
+def _noted(conversation, person, business):
+    """The team sees what Octos set up, as a note in the chat."""
+    from apps.communications.models import Message
+    Message.objects.create(
+        conversation=conversation, direction=Message.OUTBOUND, channel=Message.SYSTEM,
+        message_type=Message.NOTE, is_internal_note=True,
+        body=(f'Octos set up {business.display_name} ({business.get_customer_type_display().lower()}'
+              f'{", " + business.address if business.address else ""}) on {person.full_name}’s number, '
+              f'with them as its rep. Check the name and address on the customer page if you like.'))
+
+
+def businesses_of(person):
+    """The businesses and institutions this person is linked to now, rep first."""
+    if person is None or person.customer_type != 'INDIVIDUAL':
+        return []
+    links = list(person.memberships.filter(ended_at__isnull=True).select_related('organisation'))
+    links.sort(key=lambda m: (m.role != 'REP', m.started_at))
+    return [m.organisation for m in links]
+
+
+def _business_named(person, name):
+    """The business of theirs this name means, or None: an exact name first, then a part of it."""
+    wanted = ' '.join(str(name or '').lower().split())
+    theirs = businesses_of(person)
+    if wanted.isdigit():          # the Quote panel sends the business's id
+        return next((org for org in theirs if org.pk == int(wanted)), None)
+    if not wanted:
+        return theirs[0] if len(theirs) == 1 else None
+    for org in theirs:
+        if org.display_name.lower() == wanted or (org.company_name or '').lower() == wanted:
+            return org
+    near = [org for org in theirs if wanted in org.display_name.lower() or org.display_name.lower() in wanted]
+    return near[0] if len(near) == 1 else None
+
+
+def set_up_business(conversation, company_name, address='', kind='business', first_name='', last_name=''):
+    """
+    "Use my company" (Dr. Dwumfour, 30 Nov 2026): the business, registered on
+    this chat's number with the customer as its rep. Needs to know who they
+    are first: their record, or their first and last name to make one.
+    """
+    from apps.customers.businesses import CantRegister, register_on_number
+    from apps.customers.models import CustomerProfile
+
+    person = find_customer(conversation)
+    if person is not None and person.customer_type != 'INDIVIDUAL':
+        return {'error': f'This number belongs to {person.display_name} itself, so their documents already '
+                         'go in its name.'}
+    if person is None:
+        first, last = (first_name or '').strip(), (last_name or '').strip()
+        if not conversation.contact_phone:
+            return {'error': 'Their number is hidden: ask for it and save it with use_phone_number first.'}
+        if not (first and last):
+            return {'needs_customer_details': True, 'ask_for': "the customer's own first and last name"}
+        person = CustomerProfile.objects.create(
+            phone=conversation.contact_phone, customer_type=CustomerProfile.INDIVIDUAL,
+            first_name=first, last_name=last, notes='Registered by Octos on WhatsApp.')
+        type(conversation).objects.filter(pk=conversation.pk).update(customer=person)
+        conversation.customer = person
+    known = _business_named(person, company_name)
+    if known is not None and company_name:
+        return {'ok': True, 'business': known.display_name, 'already': True,
+                'say': f'They already have {known.display_name} on their number: carry on in its name.'}
+    try:
+        business = register_on_number(
+            person, company_name, address,
+            customer_type='INSTITUTION' if (kind or '').lower().startswith('inst') else 'BUSINESS',
+            via='Octos on WhatsApp')
+    except CantRegister as why:
+        return {'error': str(why)}
+    _noted(conversation, person, business)
+    return {'ok': True, 'business': business.display_name,
+            'say': (f'Tell them warmly you have set up {business.display_name} with them as its rep, on this '
+                    'number, then carry on with what they wanted, in its name.')}
+
+
+def send_proforma(conversation, lines, customer_details=None, sent_by=None, for_business=''):
     """
     Issue a proforma for these lines and send its PDF in this chat.
     Returns what happened, for Octos to tell the customer in its own words.
@@ -117,6 +207,14 @@ def send_proforma(conversation, lines, customer_details=None, sent_by=None):
 
     customer = find_customer(conversation)
     details = customer_details or {}
+    if for_business and customer is not None and customer.customer_type == 'INDIVIDUAL':
+        # In their business's name (30 Nov 2026), addressed to them who asked.
+        business = _business_named(customer, for_business)
+        if business is None:
+            return {'error': f"They aren't linked to {for_business} yet. Ask for its name and address and set it "
+                             'up with set_up_business first.'}
+        details.setdefault('contact_person', customer.full_name)
+        customer = business
     if customer is None:
         customer = _register(conversation, details)
         if customer is None:

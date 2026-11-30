@@ -12,6 +12,7 @@ urlpatterns = [
     path('quote/services/', views.QuoteServicesView.as_view(), name='quote-services'),
     path('<int:pk>/quote/price/', views.ConversationQuotePriceView.as_view(), name='conversation-quote-price'),
     path('<int:pk>/quote/send/', views.ConversationQuoteSendView.as_view(), name='conversation-quote-send'),
+    path('<int:pk>/quote/for/', views.ConversationQuoteForView.as_view(), name='conversation-quote-for'),
     path('<int:pk>/files/', views.ConversationFilesView.as_view(), name='conversation-files'),
     path('<int:pk>/files/delete/', views.ConversationFilesDeleteView.as_view(), name='conversation-files-delete'),
     path('<int:pk>/files/unlock/', views.ConversationFilesUnlockView.as_view(), name='conversation-files-unlock'),

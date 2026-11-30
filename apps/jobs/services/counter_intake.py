@@ -103,19 +103,22 @@ def _lead_for(job):
     from apps.storefront.services.accounts import normalise_phone
 
     customer = job.customer
-    if customer is None or not getattr(customer, 'phone', ''):
+    if customer is None or not getattr(customer, 'contact_phone', ''):
         return None
-    phone = normalise_phone(customer.phone)
+    phone = normalise_phone(customer.contact_phone)
     if phone is None:
         return None
+    # A business on its rep's number (30 Nov 2026): the number, and so its
+    # lead, are the rep's; a new lead is his, never the business's.
+    owner = customer if customer.phone else (customer.contact_person or customer)
     first = (getattr(customer, 'first_name', '') or (getattr(customer, 'full_name', '') or '').split(' ')[0]
              or 'Customer')
     # However this number was stored before (0244... or +233...), the same
     # person's lead is found, never a second one made.
     from apps.storefront.services.accounts import find_lead
-    lead = find_lead(phone) or Lead.objects.create(phone=phone, first_name=first, customer=customer)
+    lead = find_lead(phone) or Lead.objects.create(phone=phone, first_name=first, customer=owner)
     if lead.customer_id is None:
-        lead.customer = customer
+        lead.customer = owner
         lead.save(update_fields=['customer'])
     return lead
 

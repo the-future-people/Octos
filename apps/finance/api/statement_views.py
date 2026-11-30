@@ -49,7 +49,7 @@ class CustomerStatementView(APIView):
             return refused
         st = statement(customer, ids)
         return Response({
-            'customer': {'id': customer.pk, 'name': customer.display_name, 'phone': customer.phone},
+            'customer': {'id': customer.pk, 'name': customer.display_name, 'phone': customer.contact_phone},
             'owed': [_job(j) for j in st['owed']], 'current': [_job(j) for j in st['current']],
             'owed_total': f"{st['owed_total']:.2f}", 'current_total': f"{st['current_total']:.2f}",
             'total': f"{st['total']:.2f}",

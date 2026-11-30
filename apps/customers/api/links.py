@@ -5,6 +5,8 @@ GET  customers/<id>/links/        a person's organisations, or an organisation's
 POST customers/<id>/links/        { other, role, named }   link them
 PATCH customers/links/<id>/       { role, named }          change a link
 POST customers/links/<id>/end/                             they've left (branch manager)
+POST customers/<id>/business/     { company_name, address, customer_type, role, ... }
+                                  a business registered on this person's number (30 Nov 2026)
 
 Anyone at the counter may link and change: they are there when Edward
 says "I'm with Piwak". Ending a link is the branch manager's, because it
@@ -47,7 +49,7 @@ def _row(m, side):
         'id': m.id,
         'customer': other.id,
         'name': other.company_name or other.full_name if side == 'person' else other.full_name,
-        'phone': other.phone,
+        'phone': other.contact_phone,
         'type': other.customer_type,
         'role': m.role,
         'named': m.named,
@@ -135,8 +137,43 @@ class LinkEndView(APIView):
         m = Membership.objects.filter(pk=pk).select_related('person', 'organisation').first()
         if m is None:
             return Response({'detail': 'No such link.'}, status=status.HTTP_404_NOT_FOUND)
+        org = m.organisation
+        if org.on_borrowed_number and not org.members.filter(ended_at__isnull=True).exclude(pk=m.pk).exists():
+            # Its only number goes with them (30 Nov 2026).
+            return Response({'detail': f'{org.display_name} uses {m.person.full_name}’s number. Add the business’s '
+                                       'own number, or link someone else, before ending this link.'},
+                            status=status.HTTP_400_BAD_REQUEST)
         m.end()
         what = f'link ended: {m.person.full_name} has left {m.organisation.company_name or m.organisation.full_name}'
         _log(m.person, request.user, what)
         _log(m.organisation, request.user, what)
         return Response({'id': m.id, 'ended_at': m.ended_at.isoformat()})
+
+class BusinessOnNumberView(APIView):
+    """
+    POST customers/<person id>/business/: register a business or institution
+    on this person's number, with them as its rep (30 Nov 2026). The counter
+    offers it when the number typed for a new business is a person's.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        from apps.customers.api.serializers import CustomerSerializer
+        from apps.customers.businesses import CantRegister, register_on_number
+        from apps.customers.models import CustomerProfile
+        person = CustomerProfile.objects.filter(pk=pk).first()
+        if person is None:
+            return Response({'detail': 'No such customer.'}, status=status.HTTP_404_NOT_FOUND)
+        data = request.data
+        try:
+            business = register_on_number(
+                person, data.get('company_name'), data.get('address') or '',
+                customer_type=str(data.get('customer_type') or 'BUSINESS').upper(),
+                role=str(data.get('role') or 'REP').upper(),
+                institution_subtype=data.get('institution_subtype') or '',
+                email=data.get('email') or '', actor=request.user,
+                via=getattr(request.user, 'full_name', '') or 'the counter',
+            )
+        except CantRegister as why:
+            return Response({'detail': str(why)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(CustomerSerializer(business).data, status=status.HTTP_201_CREATED)

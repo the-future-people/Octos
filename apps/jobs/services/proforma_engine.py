@@ -178,7 +178,7 @@ class ProformaEngine:
             customer        = customer,
             issued_to       = customer.display_name,
             contact_person  = contact_person or '',
-            contact_phone   = contact_phone or customer.phone or '',
+            contact_phone   = contact_phone or customer.contact_phone or '',
             contact_email   = contact_email or '',
             proforma_number = number,
             sequence        = sequence,

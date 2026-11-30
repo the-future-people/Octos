@@ -210,7 +210,7 @@ def _why(prepared):
     return prepared.get('error') or 'This quote could not be made.'
 
 
-def send(conversation, user, lines, how, pdf=True, customer=None, now=None):
+def send(conversation, user, lines, how, pdf=True, customer=None, now=None, for_business=''):
     """
     Make the quote and send it here. Returns {'success': True, ...} with the
     messages sent, or {'error': ...} / {'needs_customer_details': True}.
@@ -229,7 +229,8 @@ def send(conversation, user, lines, how, pdf=True, customer=None, now=None):
         return {'error': WINDOW_CLOSED}
 
     if how == 'proforma':
-        result = proformas.send_proforma(conversation, lines, customer or {}, sent_by=user)
+        result = proformas.send_proforma(conversation, lines, customer or {}, sent_by=user,
+                                         for_business=for_business)
         if not result.get('proforma'):
             return result
         if not result.get('sent_here_as_pdf'):

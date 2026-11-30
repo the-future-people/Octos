@@ -78,7 +78,7 @@ def _row(job, user, now):
         'job_number':    job.job_number,
         'title':         job.title,
         'customer':      job.customer.full_name if job.customer_id else 'Walk-in',
-        'phone':         job.customer.phone if job.customer_id else '',
+        'phone':         job.customer.contact_phone if job.customer_id else '',
         'source':        _source(job),
         'paid':          str(job.amount_paid or 0),
         'payment_state': job.payment_state,

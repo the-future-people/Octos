@@ -63,8 +63,12 @@ class OctosProformaTests(TestCase):
         self.assertEqual(proforma.issued_by.email, 'octos@octos.internal')
         self.assertEqual(proforma.status, ProformaInvoice.Status.ISSUED)
         self.assertEqual(proforma.customer.company_name, 'Accra Academy')
+        # The number is the person's; the business borrows it (30 Nov 2026).
         self.conv.refresh_from_db()
-        self.assertEqual(self.conv.customer_id, proforma.customer_id)
+        self.assertEqual((self.conv.customer.title, self.conv.customer.first_name), ('MR', 'Kofi'))
+        self.assertEqual(self.conv.customer.phone, '+233244000888')
+        self.assertIsNone(proforma.customer.phone)
+        self.assertEqual(proforma.customer.contact_phone, '+233244000888')
         sent = self.conv.messages.get(message_type=Message.DOCUMENT)
         self.assertEqual((sent.media_mime, sent.media_name), ('application/pdf', f"{result['proforma']}.pdf"))
         self.assertIn(result['proforma'], sent.body)

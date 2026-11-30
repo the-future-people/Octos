@@ -88,8 +88,9 @@ def build_statement_pdf(st, branch=None) -> bytes:
     story.append(Spacer(1, 8 * mm))
 
     who = [Paragraph('STATEMENT FOR', lbl), Paragraph(customer.display_name, bold)]
-    if customer.phone:
-        who.append(Paragraph(customer.phone, sm))
+    number = getattr(customer, 'contact_phone', None) or getattr(customer, 'phone', '')
+    if number:
+        who.append(Paragraph(number, sm))
     meta = [Paragraph('DATE', _s('l2', parent=lbl, alignment=TA_RIGHT)),
             Paragraph(timezone.localdate().strftime('%d %b %Y'), num_b),
             Spacer(1, 3 * mm),
@@ -166,7 +167,8 @@ def send_statement(customer, branch=None, branch_ids=None):
     st = statement(customer, branch_ids)
     if st['total'] <= 0:
         return False, f'{customer.display_name} owes nothing.'
-    chat = chat_for_phone(customer.phone, customer.display_name) if customer.phone else None
+    number = getattr(customer, 'contact_phone', None) or getattr(customer, 'phone', '')
+    chat = chat_for_phone(number, customer.display_name) if number else None
     if chat is None:
         # No number: a customer who writes from a WhatsApp username. Their
         # chat reaches them by their WhatsApp user id, templates included.

@@ -20,7 +20,7 @@ class PhoneDisplayMixin:
     """
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        for field in ('phone', 'secondary_phone'):
+        for field in ('phone', 'secondary_phone', 'contact_phone'):
             if data.get(field):
                 data[field] = _display_phone(data[field])
         return data
@@ -41,6 +41,9 @@ class CustomerSerializer(PhoneDisplayMixin, serializers.ModelSerializer):
         # The businesses and institutions this person is linked to now: what
     # New Job offers as "For: ...".
     links = serializers.SerializerMethodField()
+    # A business on its rep's number (30 Nov 2026): the number to reach it on.
+    contact_phone = serializers.CharField(read_only=True)
+    on_borrowed_number = serializers.BooleanField(read_only=True)
 
     def get_links(self, obj):
         return [
@@ -61,7 +64,7 @@ class CustomerSerializer(PhoneDisplayMixin, serializers.ModelSerializer):
             'customer_type', 'institution_subtype',
             'affiliation', 'affiliation_active',
             'affiliation_name',
-            'links',
+            'links', 'contact_phone', 'on_borrowed_number',
             'visit_count', 'tier', 'confidence_score',
             'preferred_branch', 'preferred_branch_name',
             'is_priority', 'is_walkin', 'notes', 'created_at',
@@ -89,6 +92,9 @@ class CustomerListSerializer(PhoneDisplayMixin, serializers.ModelSerializer):
         # The businesses and institutions this person is linked to now: what
     # New Job offers as "For: ...".
     links = serializers.SerializerMethodField()
+    # A business on its rep's number (30 Nov 2026): the number to reach it on.
+    contact_phone = serializers.CharField(read_only=True)
+    on_borrowed_number = serializers.BooleanField(read_only=True)
 
     def get_links(self, obj):
         return [
@@ -106,7 +112,7 @@ class CustomerListSerializer(PhoneDisplayMixin, serializers.ModelSerializer):
             'company_name', 'customer_type', 'institution_subtype',
             'affiliation', 'affiliation_active',
             'affiliation_name',
-            'links',
+            'links', 'contact_phone', 'on_borrowed_number',
             'tier', 'is_priority', 'confidence_score', 'visit_count',
             'preferred_branch', 'preferred_branch_name',
             'created_at',
@@ -187,7 +193,7 @@ class CustomerCreateSerializer(serializers.ModelSerializer):
 
 class CreditAccountSerializer(serializers.ModelSerializer):
     customer_name      = serializers.CharField(source='customer.display_name', read_only=True)
-    customer_phone     = serializers.CharField(source='customer.phone', read_only=True)
+    customer_phone     = serializers.CharField(source='customer.contact_phone', read_only=True)
     customer_address   = serializers.CharField(source='customer.address', read_only=True)
     customer_company   = serializers.CharField(source='customer.company_name', read_only=True)
     customer_type      = serializers.CharField(source='customer.customer_type', read_only=True)

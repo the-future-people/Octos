@@ -951,7 +951,7 @@ def _one_customer(query):
         return None, {'found': 0, 'say': f'No customer matches "{query}".'}
     if len(found) > 1:
         return None, {'found': len(found), 'ask_which': [
-            {'name': c.display_name, 'phone': c.phone} for c in found]}
+            {'name': c.display_name, 'phone': c.contact_phone} for c in found]}
     return found[0], None
 
 
@@ -973,7 +973,7 @@ def statement(customer):
                 'paid': ghs(j.amount_paid),
                 'balance': ghs(j.balance_due), 'delivered': when(j.handed_over_at, now) if j.handed_over_at else None,
                 'taken': when(j.created_at, now)}
-    return {'customer': c.display_name, 'phone': c.phone,
+    return {'customer': c.display_name, 'phone': c.contact_phone,
             'owed_from_before': [row(j) for j in st['owed']], 'owed_total': ghs(st['owed_total']),
             'new_work': [row(j) for j in st['current']], 'new_work_total': ghs(st['current_total']),
             'total_due': ghs(st['total'])}
@@ -1038,8 +1038,8 @@ def _chat_for_customer(c):
     """Their WhatsApp chat: by number (made if they never wrote), else by their username's chat. None if spam."""
     from apps.communications.models import Conversation
     from apps.communications.services.whatsapp_outbound import chat_for_phone
-    if c.phone:
-        return chat_for_phone(c.phone, c.display_name)
+    if c.contact_phone:
+        return chat_for_phone(c.contact_phone, c.display_name)
     return (Conversation.objects.filter(customer=c, channel=Conversation.WHATSAPP, branch__isnull=True)
             .exclude(status=Conversation.SPAM).exclude(contact_user_id='').order_by('-id').first())
 
@@ -1151,7 +1151,7 @@ def find_receipt(query):
     if reply:
         return reply
     customer = r.job.customer if r.job_id and r.job.customer_id else None
-    phone = r.customer_phone or (customer.phone if customer else '')
+    phone = r.customer_phone or (customer.contact_phone if customer else '')
     words = fill(MEDIA_TEMPLATES['receipt_ready']['text'],
                  [hello_name(name_for(customer=customer) if customer else ''), f'GHS {r.amount_paid:,.2f}'])
     return {'receipt': r.receipt_number, 'job': r.job.job_number if r.job_id else None,
@@ -1172,8 +1172,8 @@ def send_receipt(query):
     if reply:
         return reply
     customer = r.job.customer if r.job_id and r.job.customer_id else None
-    if not r.customer_phone and customer is not None and customer.phone:
-        r.customer_phone = customer.phone              # the number on their record
+    if not r.customer_phone and customer is not None and customer.contact_phone:
+        r.customer_phone = customer.contact_phone      # the number on their record
         r.save(update_fields=['customer_phone'])
     branch = r.daily_sheet.branch if r.daily_sheet_id else (r.job.branch if r.job_id else None)
     sent, why = ReceiptEngine(branch).send_whatsapp(r)

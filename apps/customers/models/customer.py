@@ -120,7 +120,11 @@ class CustomerProfile(AuditModel):
         blank=True,
         help_text='Optional — used for birthday messages',
     )
-    phone = models.CharField(max_length=20, unique=True)
+    # A business or institution may have no number of its own and use its
+    # rep's (30 Nov 2026: Dr. Dwumfour's company runs on his personal line,
+    # and the counter couldn't register it). A person always has one. See
+    # contact_phone; empty is stored as NULL so the uniqueness holds.
+    phone = models.CharField(max_length=20, unique=True, null=True, blank=True)
     secondary_phone = models.CharField(
         max_length=20,
         blank=True,
@@ -243,7 +247,46 @@ class CustomerProfile(AuditModel):
 
     def __str__(self) -> str:
         name = f"{self.first_name} {self.last_name}".strip()
-        return f"{name} ({self.phone})" if name else self.phone
+        if name and self.phone:
+            return f"{name} ({self.phone})"
+        return name or self.phone or self.company_name or f'Customer {self.pk}'
+
+    def save(self, *args, **kwargs):
+        # Never '' (two businesses without numbers would clash): None.
+        if not (self.phone or '').strip():
+            self.phone = None
+        super().save(*args, **kwargs)
+
+    ORGANISATIONS = ('BUSINESS', 'INSTITUTION')
+
+    @property
+    def contact_person(self):
+        """
+        For a business or institution with no number of its own, the person
+        whose number it uses: its rep first, then whoever the business named,
+        then the longest linked (30 Nov 2026). None for a person, or a
+        business with its own number.
+        """
+        if self.phone or self.customer_type not in self.ORGANISATIONS:
+            return None
+        links = [m for m in self.members.filter(ended_at__isnull=True).select_related('person')
+                 if m.person.phone]
+        if not links:
+            return None
+        links.sort(key=lambda m: (m.role != 'REP', not m.named, m.started_at))
+        return links[0].person
+
+    @property
+    def contact_phone(self) -> str:
+        """The number to reach them on: their own, or their rep's (30 Nov 2026)."""
+        if self.phone:
+            return self.phone
+        person = self.contact_person
+        return (person.phone or '') if person else ''
+
+    @property
+    def on_borrowed_number(self) -> bool:
+        return not self.phone and self.customer_type in self.ORGANISATIONS
 
     @property
     def title_display(self) -> str:
@@ -349,7 +392,7 @@ class CustomerProfile(AuditModel):
         """Company name if set, otherwise full name."""
         if self.company_name:
             return self._tidy_company(self.company_name)
-        return self.full_name or self.phone
+        return self.full_name or self.phone or ''
 
 # ── Customer Edit Audit Log ───────────────────────────────────────────────────
 

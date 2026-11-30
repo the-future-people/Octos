@@ -313,3 +313,18 @@ greeting or a file; Khofi chose "wait, then answer".
 - [x] Tests: tests_chat_review_30nov (14); reminder tests keep the shop open; full suite: only the 2 known finance failures
 - [ ] After deploy: watch the next failed or handed-over chat for the reminder; owner gets 🚪 if a customer finds the door shut
 - [ ] Later (Khofi to decide): Shop status notices (mock waiting); Octos turning typed text into a printable file
+
+# A business on a person's number (30 Nov 2026, Dr. Dwumfour)
+Mock: "Business on a person's number" (Design canvas). Khofi: Rep by default; on WhatsApp too.
+- [x] CustomerProfile.phone optional (NULL, still unique); a person always keeps one (edit guard)
+- [x] contact_person / contact_phone / on_borrowed_number: the rep's number when the business has none
+- [x] customers/businesses.register_on_number; POST customers/<id>/business/; the only link can't be ended
+- [x] Every send and print path uses contact_phone: receipts, job-to-chat link, lead, proforma, statement,
+      labels, counter ready text, owner-line tools, serializers
+- [x] Octos: set_up_business; send_proforma(for_business); unknown "company + contact" registers the person on
+      the number and the business on theirs; the prompt names who they represent and when to ask
+- [x] Quote panel: "A proforma in the name of" (GET <id>/quote/for/)
+- [x] Counter: Register customer offers "with them as rep" when a business's number is a person's (checked in a browser)
+- [x] Tests: apps.customers.tests_business_on_number (21); full suite: only the 2 known finance failures
+- [ ] Not in this build: payment-link and pay-at-counter orders in a business's name (Octos sends a proforma instead);
+      Octos asking "for you or the company?" with tap buttons (it asks in words)

@@ -21,7 +21,9 @@ def phones_of(customer):
     """The customer's numbers, normalised, without blanks or repeats."""
     from apps.storefront.services.accounts import normalise_phone
     found = []
-    for raw in (getattr(customer, 'phone', ''), getattr(customer, 'secondary_phone', '')):
+    # contact_phone: a business on its rep's number finds his chat (30 Nov 2026).
+    for raw in (getattr(customer, 'contact_phone', '') or getattr(customer, 'phone', ''),
+                getattr(customer, 'secondary_phone', '')):
         normal = normalise_phone(raw or '') if raw else None
         if normal and normal not in found:
             found.append(normal)
