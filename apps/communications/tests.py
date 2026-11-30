@@ -14,6 +14,7 @@ Run:
 """
 
 import uuid
+from unittest.mock import patch
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -89,6 +90,11 @@ class CommunicationsTestBase(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
         self.convo  = make_conversation(self.branch)
+        # The reminder clock runs only in shop hours (30 Nov 2026): these tests
+        # are about the reminders themselves, so the shop is open all day.
+        hours = patch('apps.communications.services.handover.shop_hours', return_value=(True, None))
+        hours.start()
+        self.addCleanup(hours.stop)
 
     def url_list(self):
         return reverse('conversation-list')

@@ -549,6 +549,19 @@ def customer_waiting(conversation, minutes):
                 knock=f'{name} has waited {minutes} minutes for a reply on WhatsApp.')
 
 
+def closed_door(conversation, reason):
+    """
+    A customer at a shop that should be open, and isn't (30 Nov 2026: Biggest
+    waited at Westland from 7:13 to 8:12 for a print promised for 8:05, then
+    cancelled; Octos told him "We're open now" from the timetable).
+    """
+    name = conversation.display_name
+    lines = [f'🚪 *{name} says the shop is closed*', '', f'_{_clip(reason, 400)}_']
+    return tell(OwnerMessage.URGENT, '\n'.join(lines),
+                key=f'door:{conversation.pk}:{timezone.now():%Y%m%d%H}', ref=f'chat:{conversation.pk}',
+                knock=f'{name} says the shop is closed and is waiting.')
+
+
 def _unanswered(conversation, limit=3):
     """The customer's messages since Farhat last spoke, newest last: words, or what the file was."""
     from apps.communications.models import Message

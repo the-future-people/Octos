@@ -298,3 +298,18 @@ greeting or a file; Khofi chose "wait, then answer".
 - [x] Deleted at the customer's word: never-saved files marked too; fetch skips deleted files (Lorrey)
 - [x] Tests: tests_open_chat_27nov (5), focus/octos_update/week_review moved to the new rule
 - [ ] After deploy: a file sent to an open chat with nobody replying gets Octos's answer at ~3 min
+
+# Chats 27-30 Nov 2026, read with Khofi
+- [x] Biggest: no ready time once an order is passed to the team; a customer at a closed door is believed,
+      and hand_to_person(urgent) tells the owner at once (owner_line.closed_door)
+- [x] Christopher: the last of 5 rounds must answer (tool_choice none + LAST_ROUND_NOTE) and a person checks;
+      failed runs keep their look-ups; a hand-over waits for a person whatever Octos said meanwhile
+      (handover._waiting_on_handover), until a person replies or a job is made or linked
+- [x] Reminders and take-backs only while the shop is open, the clock starting at opening (handover.shop_hours,
+      shop_state.opened_today); a teammate's offer stands (prompt)
+- [x] Kelvin, Lucid, Benedicat: never answer for the team or talk about what the system shows; no describing
+      people in photos; anything before a person's hand-back is marked dealt with in Octos's history
+- [x] Biggest's voice note then "Alright": not a goodbye while the note is unheard
+- [x] Tests: tests_chat_review_30nov (14); reminder tests keep the shop open; full suite: only the 2 known finance failures
+- [ ] After deploy: watch the next failed or handed-over chat for the reminder; owner gets 🚪 if a customer finds the door shut
+- [ ] Later (Khofi to decide): Shop status notices (mock waiting); Octos turning typed text into a printable file

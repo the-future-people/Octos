@@ -112,6 +112,8 @@ def waiting_since(conversation):
     2026) answered the question and closed the chat: nothing waits.
     """
     from apps.communications.assistant.brain import closed_after
+    if conversation.handled_by == Conversation.STAFF and conversation.handoff_reason:
+        return _waiting_on_handover(conversation)
     recent = list(conversation.messages.filter(is_internal_note=False)
                   .exclude(kind__in=Message.QUIET_KINDS)
                   .order_by('-created_at')[:6])
@@ -122,6 +124,43 @@ def waiting_since(conversation):
     return recent[0].created_at
 
 
+def _waiting_on_handover(conversation):
+    """
+    Octos asked for a person and none has come: the customer waits from the
+    hand-over, whatever Octos said meanwhile (30 Nov 2026: Christopher's
+    files, Octos failed twice and said "Let me check that with the team";
+    its own line was the last message, so nobody was reminded and he waited
+    until a person happened by). A person replying takes the chat over and
+    ends this; so does a job made or linked here, the work being in hand.
+    """
+    since = conversation.handled_since
+    if since is None:
+        return None
+    done = Event.objects.filter(conversation=conversation, occurred_at__gte=since,
+                                kind__in=[kinds.JOB_CREATED, kinds.JOB_LINKED]).exists()
+    if done:
+        return None
+    # How long they have really waited: from their last message, else the hand-over.
+    theirs = (conversation.messages.filter(direction=Message.INBOUND, is_internal_note=False)
+              .exclude(kind__in=Message.NOT_TRIGGERS).order_by('-created_at')
+              .values_list('created_at', flat=True).first())
+    return theirs or since
+
+
+def shop_hours(now):
+    """
+    (open now, when today's opening was). Reminders and take-backs only run
+    while the shop is open, the clock starting at opening (30 Nov 2026):
+    reminders went out at 9:27pm and 4:38am, and Octos took chats back in
+    the night, once undoing a delivery a teammate had offered.
+    """
+    from apps.communications.assistant.counter import shop_open
+    from apps.organization.services import shop_state
+    if not shop_open(now):
+        return False, None
+    return True, shop_state.opened_today(now)
+
+
 def watch(now=None):
     """
     Run every minute. For each conversation a person has: remind after 30
@@ -130,6 +169,9 @@ def watch(now=None):
     """
     now = now or timezone.now()
     reminded = taken_back = 0
+    is_open, opened = shop_hours(now)
+    if not is_open:
+        return reminded, taken_back
     held = (
         Conversation.objects
         .filter(handled_by=Conversation.STAFF)
@@ -142,7 +184,7 @@ def watch(now=None):
         # The clock starts when the person got the chat, not when the customer
         # wrote (20 Nov 2026): a quiet file handed over after 33 minutes was
         # "reminded" a minute later, and again a minute after someone took it.
-        clock = max(since, conversation.handled_since or since)
+        clock = max(since, conversation.handled_since or since, opened or since)
         if conversation.reminded_at is None:
             if now - clock >= REMIND_AFTER:
                 minutes = int((now - since).total_seconds() // 60)
@@ -158,7 +200,7 @@ def watch(now=None):
                            payload={'waited_minutes': minutes},
                            reason=f'The customer had waited {minutes} minutes for a person.')
                 reminded += 1
-        elif now - conversation.reminded_at >= TAKE_BACK_AFTER:
+        elif now - max(conversation.reminded_at, opened or conversation.reminded_at) >= TAKE_BACK_AFTER:
             hand_back(conversation, why='no reply 10 minutes after the reminder.')
             taken_back += 1
     return reminded, taken_back

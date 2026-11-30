@@ -35,6 +35,11 @@ logger = logging.getLogger(__name__)
 
 MODES = ('shadow', 'live')
 MAX_ROUNDS = 5          # look-ups before Octos must answer
+LAST_ROUND_NOTE = (
+    "No more look-ups: answer the customer now with what you have. If something they must tell you is "
+    "missing, ask for it in one short question. If you couldn't finish what they asked, say plainly that "
+    "someone from the team will check and follow up. Never give a price, time or code you didn't get from "
+    "a tool.")
 MAX_TOKENS = 1000        # replies are short by design
 HISTORY = 20            # messages of context
 ECHO_SECONDS = 5        # a message this soon after Octos's own is an auto-reply
@@ -126,9 +131,12 @@ TOOL_SPECS = [
     {
         'name': 'hand_to_person',
         'description': 'Bring in a person from the team, with a short reason they will see. Then tell '
-                       'the customer kindly that someone will follow up shortly.',
+                       'the customer kindly that someone will follow up shortly. Set urgent only when the '
+                       'customer is at the shop and finds it closed, or nobody serving, when it should be open: '
+                       'the owner is told at once.',
         'input_schema': {'type': 'object', 'properties': {
             'reason': {'type': 'string'},
+            'urgent': {'type': 'boolean'},
         }, 'required': ['reason']},
     },
     {
@@ -267,6 +275,8 @@ class Context:
     trigger: object = None
     handoff: str = ''
     calls: list = field(default_factory=list)
+    urgent: bool = False            # a customer at a shop that should be open, and isn't
+    out_of_lookups: bool = False    # the last round came: Octos had to answer without more look-ups
 
 
 def respond(conversation_id, trigger_id=None, now=None):
@@ -281,6 +291,7 @@ def respond(conversation_id, trigger_id=None, now=None):
     run = AssistantRun(conversation=conversation, trigger=trigger, mode=mode,
                        model=settings.OCTOS_ASSISTANT_MODEL)
     started = time.monotonic()
+    ctx = None
 
     try:
         silent = _silence(conversation, trigger, now)
@@ -311,6 +322,11 @@ def respond(conversation_id, trigger_id=None, now=None):
         typing_since = _show_typing(trigger)
         reply = _converse(conversation, ctx, run)
         run.tool_calls = ctx.calls
+        if ctx.out_of_lookups and not ctx.handoff:
+            # It answered with what it had (30 Nov 2026): a person checks.
+            looked = ', '.join(dict.fromkeys(c['name'] for c in ctx.calls)) or 'nothing'
+            ctx.handoff = (f'Octos had to answer before it finished looking things up ({looked}). '
+                           'Please check what it told the customer and take it from there.')
 
         # A person may have stepped in while Octos was writing (17 Nov 2026).
         stepped_in = _stepped_in(conversation, trigger)
@@ -335,6 +351,8 @@ def respond(conversation_id, trigger_id=None, now=None):
         if stepped_in:
             return _finish(run, AssistantRun.SKIPPED, started, reason=stepped_in, reply=reply)
         _act(mode, conversation, run, text=reply, handoff=ctx.handoff)
+        if ctx.urgent and ctx.handoff and mode == 'live':
+            _closed_door(conversation, ctx.handoff)
         if mode == 'shadow':
             return _finish(run, AssistantRun.SHADOWED, started, reason=ctx.handoff, reply=reply)
         decision = AssistantRun.HANDED_OVER if ctx.handoff else AssistantRun.REPLIED
@@ -343,6 +361,10 @@ def respond(conversation_id, trigger_id=None, now=None):
     except Exception as exc:
         logger.exception('Octos failed on conversation %s', conversation_id)
         run.error = repr(exc)[:2000]
+        if ctx is not None:
+            # What it looked up, kept (30 Nov 2026): Christopher's two failures
+            # left nothing to see what had gone round in circles.
+            run.tool_calls = ctx.calls
         if mode == 'live':
             try:
                 from apps.communications.services import handover, whatsapp_outbound
@@ -535,7 +557,11 @@ def _silence(conversation, trigger, now):
                                                  AssistantRun.HANDED_OVER, AssistantRun.BLOCKED]).exists():
         return 'already answered'
     before = visible.exclude(pk=last.pk).first()
-    if _just_acknowledging(last, before):
+    # "Alright" after their own voice note closes nothing: the note is still
+    # unheard (Biggest, 28 Nov 2026, got no word about his).
+    unheard = (before is not None and before.direction == Message.INBOUND
+               and before.message_type == Message.AUDIO)
+    if _just_acknowledging(last, before) and not unheard:
         return 'the customer was only closing the conversation'
     return None
 
@@ -728,11 +754,21 @@ def _converse(conversation, ctx, run, note=''):
         if round_number:
             # Looking things up takes a while: keep the dots showing.
             _show_typing(ctx.trigger)
+        # The last round answers (30 Nov 2026): Octos failed twice on
+        # Christopher's three files, "kept looking things up", and he got only
+        # the holding line. Now it must write with what it has.
+        last = round_number == MAX_ROUNDS - 1
+        if last:
+            ctx.out_of_lookups = True
+            if isinstance(messages[-1]['content'], str):
+                messages[-1]['content'] = [{'type': 'text', 'text': messages[-1]['content']}]
+            messages[-1]['content'].append({'type': 'text', 'text': LAST_ROUND_NOTE})
         response = client.messages.create(
             model=settings.OCTOS_ASSISTANT_MODEL,
             max_tokens=MAX_TOKENS,
             system=system,
             tools=TOOL_SPECS,
+            tool_choice={'type': 'none'} if last else {'type': 'auto'},
             messages=messages,
             # Automatic caching: the tools, instructions and conversation so
             # far are re-read from the cache on each later round, at a tenth
@@ -860,6 +896,7 @@ def _run_tool(name, args, ctx):
         return {'ok': True, 'say': 'Accept kindly. Do not ask again.'}
     if name == 'hand_to_person':
         ctx.handoff = args.get('reason') or 'Octos asked for a person.'
+        ctx.urgent = ctx.urgent or bool(args.get('urgent'))
         return {'ok': True}
     return {'error': f'Unknown tool {name}.'}
 
@@ -989,6 +1026,12 @@ def _history(conversation):
     # (Miss, 16 Nov 2026: asked what to do with a portfolio already printed).
     done = sorted(list(conversation.jobs.values_list('created_at', flat=True))
                   + list(conversation.messages.filter(kind='receipt').values_list('created_at', flat=True)))
+    # A person who handed the chat back had dealt with what came before
+    # (Kelvin, 27 Nov 2026: asked to retype a voice note Kingsford had heard).
+    from apps.spine import kinds
+    from apps.spine.models import Event
+    handed_back = (Event.objects.filter(conversation=conversation, kind=kinds.STAFF_HANDED_BACK)
+                   .order_by('-occurred_at').values_list('occurred_at', flat=True).first())
     turns = []
     for index, m in enumerate(recent):
         earlier = index < visit_starts
@@ -1030,6 +1073,8 @@ def _history(conversation):
                 what += f', file {m.pk}'
             if any(when > m.created_at for when in done):
                 what += ', already dealt with: made into a job'
+            elif handed_back and m.direction == Message.INBOUND and m.created_at < handed_back:
+                what += ', dealt with by a person on the team before they handed the chat back to you: never ask about it'
             if earlier:
                 day = timezone.localtime(m.created_at).strftime('%a %d %b')
                 what += f', sent on {day} in an earlier visit, not part of what they want now unless they ask for it again'
@@ -1062,6 +1107,15 @@ def _split_trailing(turns):
 
 
 # ── Acting ─────────────────────────────────────────────────────────────
+
+def _closed_door(conversation, reason):
+    """The owner hears at once when a customer is at a shop that should be open (Biggest, 30 Nov 2026)."""
+    try:
+        from apps.communications.services import owner_line
+        owner_line.closed_door(conversation, reason)
+    except Exception:
+        logger.exception('Could not tell the owner about a closed door on %s', conversation.pk)
+
 
 def _act(mode, conversation, run, text, handoff, note=''):
     """Shadow writes a note; live sends and hands over."""

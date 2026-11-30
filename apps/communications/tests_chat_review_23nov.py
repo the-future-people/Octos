@@ -227,6 +227,11 @@ class NoReminderAfterGoodbyeTests(TestCase):
     """Kwabena's "No please", "Thank you" reached staff as a customer waiting 64 minutes."""
 
     def setUp(self):
+        # The reminder clock runs only in shop hours (30 Nov 2026): these tests
+        # are about the reminders themselves, so the shop is open all day.
+        hours = patch('apps.communications.services.handover.shop_hours', return_value=(True, None))
+        hours.start()
+        self.addCleanup(hours.stop)
         self.chat = make_conversation(None, contact_phone='+233244003058', contact_name='Kwabena')
         outbound(self.chat, 'Should I print the African studies assignment?', ago=timedelta(minutes=66))
         inbound(self.chat, 'No please', ago=timedelta(minutes=65))

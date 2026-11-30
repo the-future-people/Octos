@@ -46,6 +46,30 @@ def closing_time(branch, now=None):
     return timezone.make_aware(datetime.combine(local.date(), closes))
 
 
+def opened_today(now=None):
+    """
+    The earliest opening time today across the branches Octos speaks for,
+    if one has opened by now; else None. The waiting clock starts here
+    (30 Nov 2026): a customer who wrote at night has waited since we opened.
+    """
+    from apps.organization.models import Branch
+    from apps.organization.services import hours
+    local = timezone.localtime(now or timezone.now())
+    found = []
+    for branch in Branch.objects.filter(is_trading=True, is_active=True):
+        try:
+            if not hours.is_trading_day(branch, local.date()):
+                continue
+            opens = hours.hours_on(branch, local.date())[0]
+        except Exception:
+            continue
+        if opens:
+            at = timezone.make_aware(datetime.combine(local.date(), opens))
+            if at <= local:
+                found.append(at)
+    return min(found) if found else None
+
+
 def state(branch, now=None):
     from apps.organization.services import hours
     now = now or timezone.now()

@@ -245,6 +245,11 @@ class OneReminderPerChatTests(TestCase):
 class ReminderClockTests(TestCase):
 
     def setUp(self):
+        # The reminder clock runs only in shop hours (30 Nov 2026): these tests
+        # are about the reminders themselves, so the shop is open all day.
+        hours = patch('apps.communications.services.handover.shop_hours', return_value=(True, None))
+        hours.start()
+        self.addCleanup(hours.stop)
         make_org('-CL')
         self.chat = make_conversation(None, contact_phone='+233244771030')
         inbound(self.chat, message_type=Message.IMAGE, media_id='m-c1', ago=timedelta(minutes=33))
