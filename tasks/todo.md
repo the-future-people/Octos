@@ -328,3 +328,12 @@ Mock: "Business on a person's number" (Design canvas). Khofi: Rep by default; on
 - [x] Tests: apps.customers.tests_business_on_number (21); full suite: only the 2 known finance failures
 - [ ] Not in this build: payment-link and pay-at-counter orders in a business's name (Octos sends a proforma instead);
       Octos asking "for you or the company?" with tap buttons (it asks in words)
+
+# Chats of 1 Dec 2026, read with Khofi
+- [x] Mr. Al-Hassan: "Hello there" on both receipts. names.WORD's class read "not ' or -", so hyphenated
+      names were never names; now ' and - between letters are allowed, and Al-Hassan is capitalised per part
+- [x] Celestine: files opened, a walk-in job made a minute later by the same person, still followed up at 11:00.
+      settled.team_dealt_with counts a walk-in job by the opener within 15 minutes (not linked to her chat)
+- [x] Mr. Abraham Darkwa: receipt "131026: Message undeliverable" and nothing else. A failed receipt now goes by
+      SMS once (finance/services/receipt_sms, tasks.receipt_by_sms), with a note in the chat
+- [x] Tests: tests_chat_review_1dec (10); full suite: only the 2 known finance failures

@@ -106,6 +106,13 @@ def fetch_whatsapp_media(self, message_id):
         raise
 
 @shared_task
+def receipt_by_sms(message_id):
+    """A receipt WhatsApp couldn't deliver goes by SMS (1 Dec 2026)."""
+    from apps.finance.services.receipt_sms import after_whatsapp_failed
+    return after_whatsapp_failed(message_id)
+
+
+@shared_task
 def show_whatsapp_typing(message_id):
     """'typing...' on a customer's message the moment it arrives, if Octos will answer."""
     from apps.communications.assistant import brain

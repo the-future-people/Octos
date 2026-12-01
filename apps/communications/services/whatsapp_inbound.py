@@ -388,6 +388,11 @@ def _apply_status(status):
         from apps.communications.models import OwnerMessage
         OwnerMessage.objects.filter(external_id=wamid).update(status=OwnerMessage.FAILED, error=reason[:500])
         logger.warning('WhatsApp message %s failed: %s', wamid, reason)
+        if updated and sent is not None and sent.kind == 'receipt':
+            # The receipt goes by SMS instead (Abraham, 1 Dec 2026).
+            from django.db import transaction
+            from apps.communications.tasks import receipt_by_sms
+            transaction.on_commit(lambda pk=sent.pk: receipt_by_sms.delay(pk))
     else:
         earlier = PROGRESS[:PROGRESS.index(new)]
         updated = ours.filter(status__in=earlier).update(status=new)

@@ -10,8 +10,38 @@ done makes Octos sound like he isn't part of the team and doesn't know
 what's going on.
 
 Opening a file is not proof: Noel's photo was opened and nobody wrote back.
+Opening a file and then making a walk-in job, the same person within 15
+minutes, is (Celestine, 1 Dec 2026).
 """
+from datetime import timedelta
+
 from django.db.models import Q
+
+
+WALK_IN_AFTER = timedelta(minutes=15)
+
+
+def _walk_in_after_opening(conversation, since):
+    """
+    A job with no customer, made by the person who opened this chat's files,
+    within 15 minutes of opening them (1 Dec 2026). Celestine's files were
+    opened at 10:20 and a walk-in job made at 10:21 by the same person; with
+    nothing linking it to her chat, Octos followed her up at 11:00 as if
+    nobody had. Not linked to her: only proof that she was seen to.
+    """
+    from apps.jobs.models import Job
+    from apps.spine import kinds
+    from apps.spine.models import Event
+    opened = list(Event.objects.filter(conversation=conversation, kind=kinds.FILE_OPENED, occurred_at__gt=since,
+                                       actor_user__isnull=False).order_by('occurred_at')
+                  .values_list('actor_user_id', 'occurred_at'))
+    if not opened:
+        return None
+    people = {who for who, _ in opened}
+    first, last = opened[0][1], opened[-1][1]
+    return (Job.objects.filter(customer__isnull=True, conversations__isnull=True, intake_by_id__in=people,
+                               created_at__gte=first - timedelta(minutes=2), created_at__lte=last + WALK_IN_AFTER)
+            .exclude(status__in=[Job.CANCELLED, Job.VOIDED]).order_by('created_at').first())
 
 
 def team_dealt_with(conversation, since):
@@ -40,6 +70,9 @@ def team_dealt_with(conversation, since):
         return 'the team recorded the job'
     if conversation.messages.filter(kind='receipt', created_at__gt=since).exists():
         return 'their receipt was sent'
+    walk_in = _walk_in_after_opening(conversation, since)
+    if walk_in is not None:
+        return f'job {walk_in.job_number} was made as a walk-in right after their files were opened'
     paid = (OnlineOrder.objects.filter(notes__contains=f'(conversation {conversation.pk})', paid_at__gt=since)
             .order_by('paid_at').first())
     if paid is not None:

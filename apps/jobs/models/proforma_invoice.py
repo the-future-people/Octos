@@ -13,7 +13,7 @@ class ProformaInvoice(AuditModel):
 
     When a proforma converts, a Job is auto-created pre-filled
     with the proforma's line items — no double entry.
-
+iuuuuuuuuulooo
     Proforma numbers follow the format:
     PFI-{BRANCH_CODE}-{YEAR}-{SEQUENCE}
     Example: PFI-NTB-2026-00001

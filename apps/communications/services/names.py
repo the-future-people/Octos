@@ -35,7 +35,10 @@ BUSINESS = re.compile(
     r'(enterprise|ventures?|limited|\bltd\b|company|\bco\b|\bshop\b|print|press|services?|solutions?|\bhub\b|'
     r'global|international|group|store|consult|agency|academy|school|church|ministr|media|studio|tech|digital|'
     r'foundation|logistics|trading|holdings|\bgh\b|ghana)', re.IGNORECASE)
-WORD = re.compile(r"[^\W\d_][^\W\d_'\-]{1,14}")      # letters (any alphabet), 2 to 15, ' and - inside
+# Letters in any alphabet, 2 to 15, with ' or - only between letters. The
+# first version's class read "not ' or -" (a negated set), so Al-Hassan,
+# Abdul-Karim and Nana-Yaa were never names and got "Hello there" (1 Dec 2026).
+WORD = re.compile(r"(?=.{2,15}$)[^\W\d_]+(?:['\-][^\W\d_]+)*")
 LONGEST_ALONE = 12                                    # one run-together word longer than this is a handle
 
 # "I'm not Mary", "it's Akos not Mary", "my name isn't Mary": counted only when
@@ -59,7 +62,7 @@ def plausible(word):
         return ''
     if len(set(w.lower())) == 1 or re.search(r"'s$", w, re.IGNORECASE):    # "Aaaa", "PEOPLE'S"
         return ''
-    return w[:1].upper() + w[1:].lower()
+    return '-'.join(part[:1].upper() + part[1:].lower() for part in w.split('-'))     # Al-Hassan
 
 
 def first_name_from(text):
