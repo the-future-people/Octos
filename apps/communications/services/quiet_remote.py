@@ -27,10 +27,19 @@ visit. Octos takes it back by itself when the visit closes (handover.watch).
 "Thank you"), and half an hour later he was still handed to staff as
 "went quiet". A customer who answered the follow-up didn't go quiet: what
 they wrote is answered like any other message, so nobody is called.
+
+4 Dec 2026 (Khofi): a file a person opened, or a chat a person looked at,
+is the team's. Octos doesn't follow the customer up about it (five times
+since 30 Nov he did, and Fizzy answered "You already printed it for me
+boss."). The person is nudged instead: the chat goes to "Needs you" naming
+who looked, and they get a notification of their own.
 """
+import logging
 from datetime import timedelta
 
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 QUIET_FOR = timedelta(minutes=30)
 REASON = 'Sent a file from outside the shop and went quiet, with no job made. Worth a follow-up.'
@@ -97,6 +106,33 @@ def _answered_since(chat, moment):
                                 created_at__gt=moment).exists()
 
 
+def _nudge_who_looked(chat, visit, key):
+    """A person looked at this visit: the chat goes to them, never a follow-up to the customer."""
+    from apps.communications.services import handover
+    from apps.communications.services.settled import seen_by
+    from apps.spine import kinds
+    from apps.spine.models import Event
+    from apps.spine.recorder import record
+    who, did, when = seen_by(chat, visit.opened_at)
+    if who is None:
+        return False
+    name = who.first_name or 'A teammate'
+    reason = (f'{name} {did} at {timezone.localtime(when):%H:%M} and nobody has written to them '
+              f'or made a job since.')
+    record(kinds.OCTOS_FLAGGED_QUIET, actor=Event.OCTOS, conversation=chat, customer=chat.customer,
+           key=key, reason=reason, payload={'looked': who.pk})
+    handover.octos_hands_over(chat, reason)
+    try:
+        from apps.notifications.services import notify
+        from apps.notifications.signals import _conversation_assignees
+        if who not in list(_conversation_assignees(chat)):
+            notify(who, verb='needs_you', message=f'{chat.display_name or "A customer"}: {reason}',
+                   link='/portal/inbox/')
+    except Exception:
+        logger.exception('Could not nudge %s about chat %s', who.pk, chat.pk)
+    return True
+
+
 def flag_quiet(now=None):
     """Hand every such chat to a person. Returns how many."""
     from apps.communications.assistant.counter import shop_open
@@ -125,6 +161,9 @@ def flag_quiet(now=None):
             continue
         chat = visit.conversation
         if dealt_with(chat, visit):
+            continue
+        if _nudge_who_looked(chat, visit, key):
+            flagged += 1
             continue
         # Octos follows up first; the visit's quiet clock restarts from his message.
         followed = Event.objects.filter(idempotency_key=f'quiet-follow-up:{visit.pk}').first()

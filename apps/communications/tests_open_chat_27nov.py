@@ -38,14 +38,17 @@ class AnOpenChatHoldsOctosTests(Base):
         message.refresh_from_db()
         return message
 
-    def test_files_nobody_answered_are_answered_after_the_wait(self):
+    def test_files_a_person_looked_at_are_theirs_after_the_wait(self):
+        # Until 4 Dec 2026 Octos asked "What would you like done with it?"
+        # here. Now a file a person looked at is theirs, and they are nudged
+        # 30 minutes on if nothing was done (tests_seen_4dec).
         files = self.aged(self.customer(file=True), 4)
         model = Model(says(text('Got your file. What would you like done with it?')))
         with patch(OPEN, return_value=True):
             run = self.respond(model, files)
-        self.assertIsNotNone(run)
-        self.assertNotEqual(run.reason, 'a person has this chat open')
-        self.assertEqual(run.decision, AssistantRun.REPLIED)
+        self.assertEqual((run.decision, run.reason),
+                         (AssistantRun.SKIPPED, 'a person looked at the chat after their file came: theirs'))
+        self.assertFalse(model.calls)
 
     def test_a_greeting_nobody_answered_is_answered_after_the_wait(self):
         hi = self.aged(self.customer('Hi 👋'), 4)

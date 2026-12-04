@@ -217,6 +217,10 @@ def step(conversation, trigger, now):
         if in_visit(conversation, now):
             _visit(conversation, None, now)        # keeps the inbox's counter strip fresh
         return None, f'at the counter, the attendant has them ({belief.why})'
+    # A person has this visit (4 Dec 2026): see _theirs.
+    theirs = _theirs(conversation, trigger) if opened else ''
+    if theirs:
+        return None, theirs
     # A voice note (20 Nov 2026): Octos can't listen yet, so it asks them to
     # type it, once a visit. Listening comes later, as its own piece of work.
     if trigger.message_type == Message.AUDIO:
@@ -517,6 +521,46 @@ def _branch(named):
             if named in (branch.name or '').lower():
                 return branch
     return Branch.objects.filter(is_trading=True, is_active=True).first()
+
+
+def _theirs(conversation, trigger):
+    """
+    Why this message is the team's to answer, or ''. Khofi, 4 Dec 2026:
+    - A person opened this visit's files: Octos answers only questions
+      (price, when ready, who is this). What else the customer adds is for
+      the person working on it: Mr Adukor-Asola's "To be pasted on. My
+      letter head and printed" was taken over by Octos at 12:28, 13 minutes
+      after his files were opened.
+    - A file with no words, and a person looked at the chat after it came:
+      theirs, not "What would you like done with it?" (Phyllis, Johnson,
+      Jap, kKD'26).
+    Nobody is stranded: 30 minutes on with nothing done, the person who
+    looked is nudged (services/quiet_remote.py). In shop hours only: out of
+    hours a chat looked at is someone keeping an eye on it (15 Nov 2026).
+    """
+    from apps.communications.services.opened import seen_since
+    from apps.communications.services.settled import opened_by
+    from apps.spine.presence import texture
+    kind = texture(trigger)
+    who = opened_by(conversation, _visit_began(trigger))
+    if who is not None:
+        if kind in ('info_question', 'status_question'):
+            return ''
+        return f'{who.first_name or "A teammate"} opened their files: theirs, Octos answers questions only'
+    if kind == 'file_no_words' and seen_since(conversation.pk, trigger.created_at):
+        return 'a person looked at the chat after their file came: theirs'
+    return ''
+
+
+def _visit_began(trigger):
+    """When the visit this message belongs to began (the spine's), or two hours before it."""
+    from apps.spine.models import Event
+    from apps.spine.visits import QUIET_GAP
+    received = (Event.objects.select_related('visit').filter(idempotency_key=f'wa:{trigger.external_id}').first()
+                if trigger.external_id else None)
+    if received is not None and received.visit is not None:
+        return received.visit.opened_at
+    return trigger.created_at - QUIET_GAP
 
 
 def _visit(conversation, branch, now):

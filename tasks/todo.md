@@ -356,3 +356,16 @@ due date is company policy, 7 days. "Make it exist first, then we tweak it."
 - [x] Tests: apps.finance.tests_billing (22); jobs/finance/communications: only the known sheet-PDF logo error (local media)
 - [ ] After deploy: migrate finance; submit invoice_due + invoice_reminder templates; bill Mr. Dwumfour's job from its page
 - [ ] Later: Monday report line for bills; blocking a price cut on a billed job on the server too (the screen hides it)
+
+# Octos speaking after a person looked (4 Dec 2026, read with Khofi)
+From the last 5 days' replies sent after a person opened a file or had the chat open:
+- [x] Followed up after the file was opened (564, Celestine, Afia, 703, Fizzy: "You already printed it for me
+      boss"): a file opened or a chat looked at is the team's; no follow-up to the customer. 30 minutes on with
+      nothing done, the person who looked is nudged: "Needs you" naming them, plus their own notification
+- [x] "What would you like done?" at exactly 2 minutes with the chat open (Johnson, Jap, kKD'26): focus faded when
+      the inbox window was hidden. opened.seen_since: looked at since the message came counts for the 3-minute wait;
+      a file alone a person looked at is theirs
+- [x] Mr Adukor-Asola: after a person opened the visit's files, Octos answers questions only (Khofi's choice);
+      instructions are the person's. Shop hours only
+- [x] Tests: tests_seen_4dec (11); tests_open_chat_27nov updated to the new rule; full suite: only the local logo error
+- [ ] After deploy: watch "Needs you" for the nudges, and that nobody waits past 30 minutes on a looked-at file

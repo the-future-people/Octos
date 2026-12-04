@@ -46,6 +46,7 @@ def chat_opened(conversation, user):
     from django.utils import timezone
     user_id = getattr(user, 'pk', None) or 0
     cache.set(_focus_key(conversation.pk), user_id or True, FOCUS_SECONDS)
+    cache.set(_seen_key(conversation.pk), timezone.now().timestamp(), SEEN_SECONDS)
     if not cache.add(f'chat-opened-recorded:{conversation.pk}:{user_id}', True, RECORD_EVERY):
         return None
     from apps.spine import kinds
@@ -68,3 +69,27 @@ def in_focus(conversation_id):
 
 def _focus_key(conversation_id):
     return f'chat-focus:{conversation_id}'
+
+
+SEEN_SECONDS = 900      # how long "a person looked at it" is remembered
+REFRESH_SLACK = 25      # the inbox refreshes an open chat every 20 seconds
+
+
+def seen_since(conversation_id, moment):
+    """
+    A person had this chat open at or after `moment` (4 Dec 2026). Being in
+    focus fades 2 minutes after the inbox last refreshed, and the inbox stops
+    refreshing when its window is hidden: minimised, or covered by the print
+    software. Johnson, Jap, kKD'26 and Mr Freeman got Octos's question at
+    exactly 2 minutes with the chat open. Having looked at it since the
+    message came is what counts, whatever the window does after.
+    """
+    from django.core.cache import cache
+    if in_focus(conversation_id):
+        return True
+    at = cache.get(_seen_key(conversation_id))
+    return bool(at) and at >= moment.timestamp() - REFRESH_SLACK
+
+
+def _seen_key(conversation_id):
+    return f'chat-seen:{conversation_id}'

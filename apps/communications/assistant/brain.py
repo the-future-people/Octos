@@ -1279,14 +1279,17 @@ def _being_read(conversation_id, trigger_id):
     """
     from datetime import timedelta
     from django.utils import timezone
-    from apps.communications.services.opened import in_focus
-    if not trigger_id or not in_focus(conversation_id):
+    from apps.communications.services.opened import seen_since
+    if not trigger_id:
         return False
     now = timezone.now()
     if not counter.shop_open(now):
         return False
     trigger = Message.objects.select_related('conversation').filter(pk=trigger_id).first()
     if trigger is None or now - trigger.created_at >= timedelta(seconds=READER_WAIT):
+        return False
+    # Looked at since it came, even if the window is hidden now (4 Dec 2026).
+    if not seen_since(conversation_id, trigger.created_at):
         return False
     return not taken_back_since(trigger.conversation, trigger)
 
