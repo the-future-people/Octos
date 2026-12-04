@@ -337,3 +337,22 @@ Mock: "Business on a person's number" (Design canvas). Khofi: Rep by default; on
 - [x] Mr. Abraham Darkwa: receipt "131026: Message undeliverable" and nothing else. A failed receipt now goes by
       SMS once (finance/services/receipt_sms, tasks.receipt_by_sms), with a note in the chat
 - [x] Tests: tests_chat_review_1dec (10); full suite: only the 2 known finance failures
+
+# Bill it: pay later (3 Dec 2026, Mr. Dwumfour and the busy company)
+Mock: "Bill it, pay later" (Design canvas). Khofi: anyone can be billed; no credit account needs a reason;
+due date is company policy, 7 days. "Make it exist first, then we tweak it."
+- [x] finance/services/billing.py: preview, bill_later (done + handed over, out of the cashier queue, TAX invoice
+      pay_later with due date), send_invoice (chat with PDF / approved invoice_due / SMS), owner told when no account
+- [x] Credit account: must fit the limit, counting unpaid bills; suspended = no account
+- [x] Part-payments: balance_service takes any amount up to what's owed on a billed job; settling marks the bill paid
+- [x] remind_due (beat, hourly 7-17 at :05, shop open): one reminder on the due date, owner told "Due, not paid"
+- [x] Proforma "Bill it" (bill_done): job + bill in one step, nothing half-done; "On credit" removed from Accept
+- [x] API: jobs/<id>/bill/, proformas/<id>/bill/ (GET sheet, POST bill); balances rows and the job file carry `bill`
+- [x] Invoice Send button really sends a bill (and says when nothing reached them)
+- [x] Found on the way: InvoiceService imported the PDF builder from the wrong module (no PDF was ever made);
+      the ?job= invoice filter (18 Nov) was lost in 1b2bf43, restored
+- [x] Frontend: BillSheet (job page computer + phone, Proformas computer + phone); Balances "Billed · paying later",
+      overdue first; PaymentModal "Paying now" with what's left. Checked in a browser end to end.
+- [x] Tests: apps.finance.tests_billing (22); jobs/finance/communications: only the known sheet-PDF logo error (local media)
+- [ ] After deploy: migrate finance; submit invoice_due + invoice_reminder templates; bill Mr. Dwumfour's job from its page
+- [ ] Later: Monday report line for bills; blocking a price cut on a billed job on the server too (the screen hides it)

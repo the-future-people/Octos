@@ -80,6 +80,7 @@ urlpatterns = [
     path('proformas/<int:pk>/revise/',  proforma_views.ProformaReviseView.as_view(),  name='proforma-revise'),
     path('proformas/<int:pk>/convert/', proforma_views.ProformaConvertView.as_view(), name='proforma-convert'),
     path('proformas/<int:pk>/record-owed/', proforma_views.ProformaRecordOwedView.as_view(), name='proforma-record-owed'),
+    path('proformas/<int:pk>/bill/',    proforma_views.ProformaBillView.as_view(),    name='proforma-bill'),
     path('proformas/<int:pk>/renew/',   proforma_views.ProformaRenewView.as_view(),   name='proforma-renew'),
     path('proformas/<int:pk>/pdf/',     proforma_views.ProformaPDFView.as_view(),     name='proforma-pdf'),
 
@@ -91,6 +92,7 @@ urlpatterns = [
     path('cashier/queue/',           views.CashierQueueView.as_view(),          name='cashier-queue'),
     path('cashier/summary/',         views.CashierSummaryView.as_view(),         name='cashier-summary'),
     path('<int:pk>/cashier/confirm/', views.CashierConfirmPaymentView.as_view(), name='cashier-confirm'),
+    path('<int:pk>/bill/',           views.JobBillView.as_view(),               name='job-bill'),
     path('<int:pk>/cashier/balance/', views.CashierBalanceConfirmView.as_view(), name='cashier-balance'),
     path('cashier/balances/',        views.CashierBalancesView.as_view(),       name='cashier-balances'),
     

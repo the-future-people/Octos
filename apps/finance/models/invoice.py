@@ -85,6 +85,12 @@ class Invoice(AuditModel):
     )
     sent_at          = models.DateTimeField(null=True, blank=True)
 
+    # ── Pay later (3 Dec 2026) ────────────────────────────────
+    # Work that went out to be paid later (finance/services/billing.py): the
+    # job is owed until paid; one reminder on the due date.
+    pay_later        = models.BooleanField(default=False)
+    reminded_at      = models.DateTimeField(null=True, blank=True)
+
     # ── Financials ────────────────────────────────────────────
     subtotal        = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     vat_rate        = models.DecimalField(max_digits=5,  decimal_places=2, default=0)
@@ -140,6 +146,7 @@ class InvoiceLineItem(AuditModel):
         'jobs.Service',
         on_delete=models.PROTECT,
         related_name='invoice_line_items',
+        null=True, blank=True,   # a bill for a job with no lines is one line in its name (3 Dec 2026)
     )
     label      = models.CharField(max_length=200)
     quantity   = models.PositiveIntegerField(default=1)

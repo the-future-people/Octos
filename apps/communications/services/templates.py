@@ -42,6 +42,14 @@ MEDIA_TEMPLATES = {
                  'Thank you for choosing Farhat 🙏'),
         'example': ['Ama', 'GHS 45.00'],
     },
+    # Bill it, pay later (3 Dec 2026): the invoice with its PDF on top, for a
+    # customer whose window is shut (finance/services/billing.py).
+    'invoice_due': {
+        'header': 'DOCUMENT',
+        'text': ('Hello {1}, here is your invoice from Farhat Printing Press for {2}, due by {3}. '
+                 'Please pay at Farhat Westland by cash, MoMo or card, quoting {4}. Thank you.'),
+        'example': ['Ama', 'GHS 450.00', 'Thursday 10 December', 'INV-WLB-2026-0042'],
+    },
     'account_statement': {
         'header': 'DOCUMENT',
         'text': ('Hello {1}, here is your statement from Farhat Printing Press. Total due: {2}. '
@@ -51,10 +59,21 @@ MEDIA_TEMPLATES = {
 }
 
 
+# Sent by Octos itself, never offered in the inbox (3 Dec 2026): the one
+# reminder on a bill's due date. {name: (text, example)}.
+BILL_TEMPLATES = {
+    'invoice_reminder': ('Hello {1}, a reminder that invoice {2} from Farhat Printing Press is due today: {3}. '
+                         'You can pay at Farhat Westland by cash, MoMo or card. Thank you.',
+                         ['Ama', 'INV-WLB-2026-0042', 'GHS 450.00']),
+}
+
+
 def text_of(name):
     """The approved wording of any of our templates, or None."""
     if name in MEDIA_TEMPLATES:
         return MEDIA_TEMPLATES[name]['text']
+    if name in BILL_TEMPLATES:
+        return BILL_TEMPLATES[name][0]
     return START_TEMPLATES.get(name)
 
 

@@ -166,7 +166,14 @@ def build(job, now=None):
         'history': history,
         'notes': getattr(job, 'notes', '') or '',
         'can_remind': job.work_state == 'DONE' and job.handover_state == 'AWAITING_COLLECTION',
+        'bill': _bill(job),
     }
+
+
+def _bill(job):
+    """Its unpaid pay-later invoice (3 Dec 2026), or None."""
+    from apps.jobs.api.views import _bills_for
+    return _bills_for([job.pk]).get(job.pk)
 
 
 def remind_now(job, actor):

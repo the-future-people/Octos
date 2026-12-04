@@ -1201,3 +1201,11 @@ the download's own timeout (TIMEOUT * 3, used for connecting and reading alike)
 spent on an address that never answered. Rule: when a delay lands on a round
 number, list every timeout and countdown on that path before changing any, and
 give connecting its own short timeout (a connection opens in seconds or never).
+
+## A swallowed import error hides a feature that never ran (3 Dec 2026)
+InvoiceService made every invoice's PDF inside try/except, importing the builder from
+finance/api/views, where it no longer lived. The ImportError was logged and swallowed,
+so no invoice ever got its PDF and nobody knew. Same week: a later commit quietly
+dropped the 18 Nov ?job= filter its own test covered. Rule: a try/except around a
+side effect catches the side effect's failures, never an import; and run the module's
+existing tests before committing a change to the file they cover.

@@ -291,6 +291,54 @@ class ProformaRecordOwedView(APIView):
         }, status=status.HTTP_201_CREATED)
 
 
+class ProformaBillView(APIView):
+    """
+    GET  /api/v1/jobs/proformas/<pk>/bill/   what the sheet shows
+    POST /api/v1/jobs/proformas/<pk>/bill/   Body: {reason?}
+
+    "Done already: bill it" (3 Dec 2026): the customer accepted, the work is
+    done and gone, and they pay later. The job is made done and handed over
+    and billed (finance/services/billing.py), never sent to the cashier.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        from apps.finance.services.billing import may_bill, preview_proforma
+        branch, err = _branch_or_400(request)
+        if err:
+            return err
+        if not may_bill(request.user):
+            return Response({'detail': 'Only the branch manager or the owner can bill work to be paid later.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        proforma = _get_proforma(pk, branch)
+        if not proforma:
+            return Response({'detail': 'Proforma not found.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(preview_proforma(proforma))
+
+    def post(self, request, pk):
+        from apps.jobs.api.serializers import JobListSerializer
+        from apps.jobs.api.views import _billed
+        branch, err = _branch_or_400(request)
+        if err:
+            return err
+        proforma = _get_proforma(pk, branch)
+        if not proforma:
+            return Response({'detail': 'Proforma not found.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            job, invoice, sent, how = ProformaEngine(branch).bill_done(
+                proforma, request.user, reason=str(request.data.get('reason') or '')[:300])
+        except PermissionError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_403_FORBIDDEN)
+        except ValueError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        proforma.refresh_from_db()
+        return Response({
+            **_billed(invoice, sent, how),
+            'job': JobListSerializer(job, context={'request': request}).data,
+            'proforma': ProformaDetailSerializer(proforma).data,
+        }, status=status.HTTP_201_CREATED)
+
+
 class ProformaRenewView(APIView):
     """
     POST /api/v1/jobs/proformas/<pk>/renew/

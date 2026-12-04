@@ -494,7 +494,7 @@ class ShiftStatusSerializer(serializers.Serializer):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class InvoiceLineItemSerializer(serializers.ModelSerializer):
-    service_name = serializers.CharField(source='service.name', read_only=True)
+    service_name = serializers.CharField(source='service.name', read_only=True, allow_null=True, default='')
 
     class Meta:
         model  = InvoiceLineItem

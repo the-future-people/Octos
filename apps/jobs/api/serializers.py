@@ -933,6 +933,10 @@ class CashierPaymentSerializer(serializers.Serializer):
     change_given      = serializers.DecimalField(
         max_digits=10, decimal_places=2, required=False, allow_null=True
     )
+    # Part of a billed job's balance (3 Dec 2026). Ignored for any other job.
+    amount            = serializers.DecimalField(
+        max_digits=10, decimal_places=2, required=False, allow_null=True
+    )
 
     # Split payment legs
     split_legs = serializers.ListField(

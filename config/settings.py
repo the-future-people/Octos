@@ -365,7 +365,17 @@ CELERY_REDIS_BACKEND_HEALTH_CHECK_INTERVAL = 25
 # A task cut off by a lost connection is put back for another worker
 # rather than left half-done.
 CELERY_WORKER_CANCEL_LONG_RUNNING_TASKS_ON_CONNECTION_LOSS = True
+# Work billed to be paid later is due this many days later (3 Dec 2026: company policy).
+BILL_DUE_DAYS = int(os.environ.get('BILL_DUE_DAYS', '7'))
+
 CELERY_BEAT_SCHEDULE = {
+    # Bills due today and unpaid: one reminder each, once the shop is open
+    # (3 Dec 2026; finance/services/billing.py). Hourly so a late opening
+    # still gets them; each bill is reminded once.
+    'bills-due': {
+        'task': 'apps.finance.tasks.remind_due_bills',
+        'schedule': crontab(minute=5, hour='7-17'),
+    },
     # The owner's line: morning brief and day close to his phone (18 Nov 2026).
     # The owner's "check back in a bit" and "remind me on Saturday" (19 Nov 2026).
     'owner-reminders': {

@@ -108,7 +108,7 @@ class InvoiceService:
 
         # ── Generate PDF ──────────────────────────────────────────────
         try:
-            from apps.finance.api.views import _generate_invoice_pdf
+            from apps.finance.pdf.invoice_pdf import _generate_invoice_pdf
             _generate_invoice_pdf(invoice)
         except Exception:
             logger.exception('InvoiceService: PDF generation failed for invoice %s', invoice.pk)

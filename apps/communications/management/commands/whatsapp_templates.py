@@ -122,6 +122,8 @@ class Command(BaseCommand):
         wanted = [(name, text, []) for name, text in START_TEMPLATES.items()]
         wanted += [(name, text, buttons) for name, (text, buttons) in OWNER_TEMPLATES.items()]
         wanted += [(name, spec['text'], []) for name, spec in MEDIA_TEMPLATES.items()]
+        from apps.communications.services.templates import BILL_TEMPLATES
+        wanted += [(name, text, []) for name, (text, _) in BILL_TEMPLATES.items()]
         for name, text, buttons in wanted:
             found = at_meta.get(name)
             if found:
@@ -133,7 +135,8 @@ class Command(BaseCommand):
                 continue
             body = re.sub(r'\{(\d+)\}', r'{{\1}}', text)
             media = MEDIA_TEMPLATES.get(name)
-            example = media['example'] if media else EXAMPLES.get(name, ['Ama', 'FP-WLB-05812'])
+            bill = BILL_TEMPLATES.get(name)
+            example = media['example'] if media else bill[1] if bill else EXAMPLES.get(name, ['Ama', 'FP-WLB-05812'])
             payload = {
                 'name': name, 'language': 'en',
                 'category': 'MARKETING' if name in MARKETING_TEMPLATES else 'UTILITY',

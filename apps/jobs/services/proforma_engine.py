@@ -417,6 +417,62 @@ class ProformaEngine:
         broadcast_invalidation(self.branch.id, ['jobs', 'jobStats', 'proformas', 'cashierBalances'])
         return job
 
+    def bill_done(self, proforma, actor, reason=''):
+        """
+        "Done already: bill it" (3 Dec 2026). The customer accepted and the
+        work is done and gone (Mr. Dwumfour's): the job is made done and
+        handed over, then billed to pay later (finance/services/billing.py).
+        Returns (job, invoice, sent, how).
+        """
+        from apps.finance.services import billing
+        from apps.jobs.models import Job, JobStatusLog, ProformaInvoice
+
+        self._require_permission(actor, 'bill')
+        if not proforma.is_convertible:
+            if proforma.is_expired:
+                raise ValueError(f"{proforma.proforma_number} expired on {proforma.valid_until}: record it as owed "
+                                 f"instead, or raise a new one.")
+            raise ValueError(f"{proforma.proforma_number} is {proforma.get_status_display().lower()}.")
+        if proforma.customer_id is None:
+            raise ValueError('A proforma without a registered customer cannot be billed.')
+        if not proforma.customer.contact_phone:
+            raise ValueError(f'{proforma.customer.display_name} has no number to send the invoice to.')
+        has_account, fits, words = billing.credit_room(proforma.customer, proforma.total)
+        if has_account and not fits:
+            raise ValueError(words)
+        if not has_account and not ' '.join((reason or '').split()):
+            raise ValueError('They have no credit account: say in a line why they are paying later.')
+
+        with transaction.atomic():
+            now = timezone.now()
+            why = f"Work on {proforma.proforma_number} was done and goes out to be paid later."
+            job = self._job_from(
+                proforma, actor,
+                status          = Job.COMPLETE,
+                daily_sheet     = None,
+                work_state      = 'DONE',
+                handover_state  = 'HANDED_OVER',
+                handed_over_at  = now,
+                notes           = why,
+            )
+            for axis, frm, to in ((JobStatusLog.Axis.WORK, 'RECEIVED', 'DONE'),
+                                  (JobStatusLog.Axis.HANDOVER, 'AWAITING_COLLECTION', 'HANDED_OVER')):
+                JobStatusLog.objects.create(job=job, axis=axis, from_status=frm, to_status=to,
+                                            actor=actor, notes=why, transitioned_at=now)
+            proforma.status       = ProformaInvoice.Status.CONVERTED
+            proforma.job          = job
+            proforma.converted_at = now
+            proforma.converted_by = actor
+            proforma.agreed_terms = 'BILLED'       # done, and billed to pay later
+            proforma.save(update_fields=['status', 'job', 'converted_at', 'converted_by',
+                                         'agreed_terms', 'updated_at'])
+            try:                                    # one step: no job is left behind unbilled
+                billed = billing._bill(job, actor, reason, now)
+            except billing.CantBill as why_not:
+                raise ValueError(str(why_not))
+        sent, how = billing.deliver(*billed)
+        return job, billed[0], sent, how
+
     @transaction.atomic
     def renew(self, proforma, actor):
         """

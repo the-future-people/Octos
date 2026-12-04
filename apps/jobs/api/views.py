@@ -510,13 +510,84 @@ class CashierBalancesView(APIView):
                 .select_related('customer', 'intake_by')
                 .order_by('finished', 'created_at'))
         rows = JobListSerializer(jobs, many=True, context={'request': request, 'items_display': True}).data
+        bills = _bills_for([j.pk for j in jobs])
         for row, job in zip(rows, jobs):
             row['balance_due'] = f"{job.balance_due or 0:.2f}"
             row['amount_paid'] = f"{job.amount_paid or 0:.2f}"
             row['work_state'] = job.work_state
             row['handover_state'] = job.handover_state
+            row['bill'] = bills.get(job.pk)
         total = sum((j.balance_due or 0) for j in jobs)
         return Response({'count': len(rows), 'total': f"{total:.2f}", 'results': rows})
+
+
+class JobBillView(APIView):
+    """
+    GET  /api/v1/jobs/<id>/bill/   what the Bill it sheet shows
+    POST /api/v1/jobs/<id>/bill/   Body: {reason?}. Bills the job to be paid later (3 Dec 2026).
+    Branch manager and above (finance/services/billing.py).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def _job(self, request, pk):
+        from apps.finance.services.billing import may_bill
+        if not may_bill(request.user):
+            return None, Response({'detail': 'Only the branch manager or the owner can bill work to be paid later.'},
+                                  status=403)
+        branch = getattr(request.user, 'branch', None)
+        jobs = Job.objects.select_related('customer', 'branch')
+        job = (jobs.filter(pk=pk, branch=branch).first() if branch else
+               jobs.filter(pk=pk).first() if request.user.is_superuser else None)
+        if job is None:
+            return None, Response({'detail': 'Job not found.'}, status=404)
+        return job, None
+
+    def get(self, request, pk):
+        from apps.finance.services.billing import preview
+        job, refused = self._job(request, pk)
+        return refused or Response(preview(job))
+
+    def post(self, request, pk):
+        from apps.finance.services.billing import CantBill, bill_later
+        job, refused = self._job(request, pk)
+        if refused:
+            return refused
+        try:
+            invoice, sent, how = bill_later(job, request.user, str(request.data.get('reason') or '')[:300])
+        except (CantBill, PermissionError) as why:
+            return Response({'detail': str(why)}, status=400)
+        return Response(_billed(invoice, sent, how), status=201)
+
+
+def _billed(invoice, sent, how):
+    """The answer after a bill, in words for the person who made it."""
+    went = {'chat': 'sent to them on WhatsApp', 'template': 'sent to them on WhatsApp',
+            'sms': 'sent to them by SMS'}.get(how, 'not sent: nothing reached them, so send it yourself')
+    return {
+        'detail': (f'{invoice.invoice_number} billed to {invoice.bill_to_name}: GHS {invoice.total:,.2f}, '
+                   f'due {invoice.due_date:%a %d %b}. The invoice was {went}.'),
+        'invoice_number': invoice.invoice_number,
+        'invoice_id': invoice.pk,
+        'due_date': invoice.due_date.isoformat(),
+        'sent': sent,
+        'how': how,
+    }
+
+
+def _bills_for(job_ids):
+    """Billed jobs among these (3 Dec 2026): {job_id: {invoice_number, due_date, overdue_days}}."""
+    from django.utils import timezone
+    from apps.finance.models import Invoice
+    today = timezone.localdate()
+    bills = {}
+    for inv in (Invoice.objects.filter(job_id__in=job_ids, pay_later=True).exclude(status=Invoice.PAID)
+                .order_by('created_at')):
+        bills[inv.job_id] = {
+            'invoice_number': inv.invoice_number,
+            'due_date': inv.due_date.isoformat() if inv.due_date else None,
+            'overdue_days': max(0, (today - inv.due_date).days) if inv.due_date else 0,
+        }
+    return bills
 
 
 class CashierBalanceConfirmView(APIView):
@@ -1359,7 +1430,8 @@ class JobFileView(APIView):
         job = Job.objects.filter(pk=pk, branch=branch).select_related('customer', 'intake_by').first() if branch else None
         if job is None:
             return Response({'detail': 'Job not found.'}, status=404)
-        return Response(build(job))
+        from apps.finance.services.billing import may_bill
+        return Response({**build(job), 'may_bill': may_bill(request.user)})
 
 
 class JobRemindView(APIView):

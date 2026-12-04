@@ -1784,6 +1784,14 @@ class InvoiceListView(generics.ListAPIView):
         if hasattr(user, 'branch') and user.branch:
             qs = qs.filter(branch=user.branch)
 
+        # One job's invoices (18 Nov 2026): without this, ?job= was ignored and
+        # every job page showed the branch's newest invoice as its own, so
+        # "Make the invoice" never appeared. The same fix as receipts (13 Nov).
+        # Lost in 1b2bf43 and restored 3 Dec 2026.
+        job_id = self.request.query_params.get('job')
+        if job_id:
+            qs = qs.filter(job_id=job_id)
+
         invoice_type = self.request.query_params.get('type')
         status_param = self.request.query_params.get('status')
         if invoice_type:
@@ -1862,6 +1870,16 @@ class InvoiceSendView(APIView):
                 {'detail': 'Invoice not found.'},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        if invoice.pay_later and invoice.job_id:
+            # A bill (3 Dec 2026) really goes: in their chat, as the approved
+            # message, or by SMS; and says so when nothing reached them.
+            from apps.finance.services.billing import send_invoice
+            sent, how = send_invoice(invoice)
+            if not sent:
+                return Response({'detail': 'It did not reach them: WhatsApp and SMS both failed. Try again shortly.'},
+                                status=status.HTTP_502_BAD_GATEWAY)
+            return Response({'detail': 'Invoice sent by SMS.' if how == 'sms' else 'Invoice sent on WhatsApp.'})
 
         _deliver_invoice(invoice)
         return Response({'detail': 'Invoice sent.'})

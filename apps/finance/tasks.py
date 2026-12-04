@@ -89,3 +89,9 @@ def expire_wallet_credits():
     """
     from django.core.management import call_command
     call_command('expire_wallet_credits')
+
+@shared_task
+def remind_due_bills():
+    """Bills due today and unpaid: one reminder each (3 Dec 2026)."""
+    from apps.finance.services.billing import remind_due
+    return remind_due()
