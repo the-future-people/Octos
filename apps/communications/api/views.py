@@ -98,6 +98,14 @@ class ConversationListView(generics.ListAPIView):
                               output_field=IntegerField()),
         ).order_by('-needs_person', F('last_message_at').desc(nulls_last=True), '-pk')
 
+    def list(self, request, *args, **kwargs):
+        from apps.communications.api.serializers import latest_jobs
+        page = self.paginate_queryset(self.filter_queryset(self.get_queryset()))
+        chats = list(page) if page is not None else list(self.filter_queryset(self.get_queryset()))
+        context = {**self.get_serializer_context(), 'latest_jobs': latest_jobs([c.pk for c in chats])}
+        data = self.get_serializer_class()(chats, many=True, context=context).data
+        return self.get_paginated_response(data) if page is not None else Response(data)
+
 
 class InboxCountsView(APIView):
     """
@@ -130,9 +138,10 @@ class ConversationDetailView(generics.RetrieveAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        # Messages are asked for by the serializer, only those it needs (7 Dec 2026).
         return visible_conversations(self.request.user).select_related(
             'branch', 'customer', 'assigned_to'
-        ).prefetch_related('messages', 'jobs')
+        ).prefetch_related('jobs')
 
     def get_object(self):
         obj = super().get_object()

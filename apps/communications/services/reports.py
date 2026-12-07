@@ -35,12 +35,20 @@ def is_octos_message(message):
             and not message.is_internal_note and bool(message.body))
 
 
-def runs_by_reply(conversation_id):
-    """A chat's runs, in one query, by what Octos said (the latest wins)."""
+def runs_by_reply(conversation_id, replies=None):
+    """
+    A chat's runs, in one query, by what Octos said (the latest wins). Given
+    `replies`, only the runs that said one of them (7 Dec 2026): an open chat
+    refreshed every 20 seconds read every run it ever had, lookups and all.
+    """
     from apps.communications.models import AssistantRun
     runs = {}
-    for run in (AssistantRun.objects.filter(conversation_id=conversation_id)
-                .only('id', 'reply', 'tool_calls', 'decision', 'reason').order_by('id')):
+    found = AssistantRun.objects.filter(conversation_id=conversation_id)
+    if replies is not None:
+        if not replies:
+            return runs
+        found = found.filter(reply__in=list(replies))
+    for run in found.only('id', 'reply', 'tool_calls', 'decision', 'reason').order_by('id'):
         if run.reply:
             runs[run.reply] = run
     return runs

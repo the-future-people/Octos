@@ -91,6 +91,37 @@ def _latest_job(conversation):
     return max(jobs, key=lambda j: j.created_at) if jobs else None
 
 
+def latest_jobs(conversation_ids):
+    """
+    Each chat's folder chip for a page of the inbox, in two queries (7 Dec
+    2026). Each of the 40 chats looked up its jobs and then its newest job's
+    lines one at a time: some 80 queries per load, on every screen, at every
+    message.
+    """
+    from apps.communications.assistant.tools import _ref
+    from apps.jobs.models import JobLineItem
+    links = Conversation.jobs.through.objects.filter(conversation_id__in=conversation_ids).values(
+        'conversation_id', 'job_id', 'job__created_at', 'job__job_number', 'job__title')
+    newest = {}
+    for link in links:
+        held = newest.get(link['conversation_id'])
+        if held is None or link['job__created_at'] > held['job__created_at']:
+            newest[link['conversation_id']] = link
+    names = {}
+    for job_id, name in (JobLineItem.objects.filter(job_id__in={l['job_id'] for l in newest.values()})
+                         .order_by('position', 'created_at').values_list('job_id', 'service__name')):
+        names.setdefault(job_id, []).append(name)
+    chips = {}
+    for chat_id, link in newest.items():
+        listed = names.get(link['job_id'], [])
+        if not listed:
+            what = link['job__title'] or '—'
+        else:
+            what = ', '.join(listed[:3]) + (f' +{len(listed) - 3} more' if len(listed) > 3 else '')
+        chips[chat_id] = {'id': link['job_id'], 'ref': _ref(link['job__job_number']), 'what': what}
+    return chips
+
+
 class ConversationListSerializer(serializers.ModelSerializer):
     display_name = serializers.SerializerMethodField()
     assigned_to_name = serializers.CharField(
@@ -111,6 +142,9 @@ class ConversationListSerializer(serializers.ModelSerializer):
 
     def get_job(self, obj):
         """The folder chip: the newest linked job's short reference and what it is."""
+        page = self.context.get('latest_jobs')
+        if page is not None:                 # worked out for the whole page (7 Dec 2026)
+            return page.get(obj.pk)
         from apps.communications.assistant.tools import _ref
         job = _latest_job(obj)
         if job is None:
@@ -132,11 +166,22 @@ class ConversationDetailSerializer(serializers.ModelSerializer):
     RECENT = 15
 
     def get_messages(self, obj):
-        items = sorted(obj.messages.all(), key=lambda m: m.id)
+        """
+        7 Dec 2026: asked of the database. It loaded every message in the chat
+        and kept the new ones, every 20 seconds on every screen with the chat
+        open; and looked up who sent each one, one at a time.
+        """
+        from django.db.models import Q
+        from apps.communications.services.reports import is_octos_message, runs_by_reply
+        found = obj.messages.select_related('sent_by', 'kept_by', 'file_deleted_by',
+                                            'reply_to', 'reply_to__sent_by', 'reply_to__conversation')
         after = self.context.get('after')
         if after is not None:
-            recent = {m.id for m in items[-self.RECENT:]}
-            items = [m for m in items if m.id > after or m.id in recent]
+            recent = list(obj.messages.order_by('-id').values_list('id', flat=True)[:self.RECENT])
+            found = found.filter(Q(id__gt=after) | Q(id__in=recent))
+        items = list(found.order_by('id'))
+        runs = self.context.setdefault('_octos_runs', {}) if hasattr(self.context, 'setdefault') else {}
+        runs[obj.pk] = runs_by_reply(obj.pk, {m.body for m in items if is_octos_message(m)})
         return MessageSerializer(items, many=True, context=self.context).data
 
     class Meta:

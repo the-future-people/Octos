@@ -82,6 +82,8 @@ LOCAL_APPS = [
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
+    # First, so it times everything after it (core/timing.py, 7 Dec 2026).
+    'apps.core.timing.TimingMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
@@ -312,6 +314,9 @@ OCTOS_OWNER_MODEL      = os.environ.get('OCTOS_OWNER_MODEL', '')
 ASGI_APPLICATION = 'config.asgi.application'
 
 _REDIS_URL = os.environ.get('REDIS_URL', 'redis://redis:6379/0')
+# A request slower than this is written to the log (core/timing.py).
+SLOW_REQUEST_MS = int(os.environ.get('SLOW_REQUEST_MS', '1000'))
+
 CACHES = {
     'default': {
         'BACKEND'  : 'django.core.cache.backends.redis.RedisCache',

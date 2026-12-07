@@ -33,6 +33,12 @@ def broadcast_invalidation(branch_id: int, events: list[str]):
         pass
 
     try:
+        from apps.core.timing import count_broadcast
+        count_broadcast(events)
+    except Exception:
+        pass
+
+    try:
         channel_layer = get_channel_layer()
         async_to_sync(channel_layer.group_send)(
             f'branch_{branch_id}',

@@ -17,8 +17,20 @@ logger = logging.getLogger(__name__)
 
 
 def announce(conversation_id, branch_id=None):
-    """Tell the portals that a chat changed, once the change is saved."""
+    """
+    Tell the portals that a chat changed, once the change is saved. Once per
+    chat per saved change (7 Dec 2026): a message arriving saved the message,
+    then the chat, and each told every screen to reload. An announcement of
+    this chat already waiting on the same save is enough; a save undone takes
+    its waiting announcement with it.
+    """
+    from django.db import connection
+    for waiting in connection.run_on_commit:
+        if getattr(waiting[1], 'announces', None) == conversation_id and not getattr(waiting[1], 'sent', False):
+            return
+
     def send():
+        send.sent = True
         try:
             from apps.core.broadcast import broadcast_invalidation
             from apps.organization.models import Branch
@@ -28,6 +40,7 @@ def announce(conversation_id, branch_id=None):
                 broadcast_invalidation(branch, events)
         except Exception:
             logger.exception('Could not announce chat %s', conversation_id)
+    send.announces = conversation_id
     transaction.on_commit(send)
 
 

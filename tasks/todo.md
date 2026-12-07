@@ -376,3 +376,15 @@ From the last 5 days' replies sent after a person opened a file or had the chat 
       its own (traded and unfiled), and the earliest is prepared from its own last day
 - [x] Block names the part: "Monday, 30 November: the part of the week in November."
 - [x] Tests: SplitWeekTests (3), failing before the fix
+
+# Latency (7 Dec 2026): measure first, then the three sure fixes
+Audit list given to Khofi (17 suspects, critical first). This delivery:
+- [x] Step 0: core/timing.py times every /api/ request with its queries; slow ones (SLOW_REQUEST_MS, 1s) logged;
+      totals per kind of request and live-update counts kept a day in Redis; `manage.py timings` also splits
+      Octos's answers into planned pause / other waiting / work
+- [x] Inbox list: each page's folder chips in 2 queries (was ~80 per load)
+- [x] Open chat: messages and Octos runs asked of the database, senders joined (was the whole chat every 20s)
+- [x] One announcement per chat per saved change; screens batch announcements for 600ms; chat events no longer
+      fall through and reload the list twice
+- [x] Tests: core.tests_timing (11); tests_live adjusted; full suite: only the local logo error
+- [ ] After a day of numbers: decide on processes (Daphne x1), connection pool (psycopg 3), answers worker
