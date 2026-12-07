@@ -932,9 +932,31 @@ class PricingRuleDetailView(APIView):
             if not checked.is_valid():
                 return Response(checked.errors, status=status.HTTP_400_BAD_REQUEST)
             rule.bulk_prices = checked.validated_data['bulk_prices']
+        was = PricingRule.objects.filter(pk=rule.pk).values('base_price', 'color_multiplier', 'bulk_prices').first()
         rule.save(update_fields=['base_price', 'color_multiplier', 'bulk_prices', 'updated_at'])
+        _record_price_change(request.user, rule, was)
 
         return Response(PricingRuleSerializer(rule).data)
+
+def _record_price_change(user, rule, was):
+    """Who changed a price, from what to what: for the day's checks (7 Dec 2026)."""
+    try:
+        from apps.spine import kinds
+        from apps.spine.models import Event
+        from apps.spine.recorder import record
+        before = f"GHS {was['base_price']}" if was else 'new'
+        if was and str(was['base_price']) == str(rule.base_price) and was['bulk_prices'] == rule.bulk_prices \
+                and str(was['color_multiplier']) == str(rule.color_multiplier):
+            return
+        where = rule.branch.name if rule.branch_id else 'all branches'
+        record(kinds.PRICE_CHANGED, actor=Event.STAFF, actor_user=user, branch=rule.branch,
+               reason=f'{rule.service.name} at {where}',
+               payload={'service': f'{rule.service.name} ({where})', 'was': before, 'now': f'GHS {rule.base_price}',
+                        'rule': rule.pk})
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('Price change not recorded for rule %s', rule.pk)
+
 
 class PricingRuleCreateView(APIView):
     """
@@ -1002,6 +1024,7 @@ class PricingRuleCreateView(APIView):
         except Exception as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
+        _record_price_change(request.user, rule, None)
         return Response(PricingRuleSerializer(rule).data, status=status.HTTP_201_CREATED)
 
 class PriceBulkView(APIView):

@@ -33,6 +33,9 @@ OCTOS_FOLLOWED_UP = 'octos.followed_up'      # a remote customer went quiet afte
 STAFF_REMINDED = 'staff.reminded'            # a customer waited 30 minutes on a person
 CONVERSATION_RESOLVED = 'conversation.resolved'
 
+# Money and records (7 Dec 2026, the day's checks: finance/services/integrity.py)
+PRICE_CHANGED = 'price.changed'              # a price-list rule was changed: who, which service, was and now
+
 # The counter (Layer 2 starts recording these)
 PRESENCE_COUNTER = 'presence.counter'        # verified: the customer is at a counter
 COUNTER_CLAIMED = 'counter.claimed'          # an attendant picked the customer up

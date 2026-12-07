@@ -387,6 +387,12 @@ CELERY_BEAT_SCHEDULE = {
     # Bills due today and unpaid: one reminder each, once the shop is open
     # (3 Dec 2026; finance/services/billing.py). Hourly so a late opening
     # still gets them; each bill is reminded once.
+    # The day's checks on the owner's line at close (7 Dec 2026;
+    # finance/services/integrity.py). Monday to Saturday, after the doors shut.
+    'integrity-report': {
+        'task': 'apps.finance.tasks.send_integrity_report',
+        'schedule': crontab(minute=50, hour=20, day_of_week='1-6'),
+    },
     'bills-due': {
         'task': 'apps.finance.tasks.remind_due_bills',
         'schedule': crontab(minute=5, hour='7-17'),

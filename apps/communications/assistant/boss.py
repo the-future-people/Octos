@@ -252,6 +252,14 @@ TOOL_SPECS = [
                      'same day and hour), with the change already worked out.'),
      'input_schema': {'type': 'object', 'properties': {
          'period': {'type': 'string', 'enum': list(look.PERIODS)}, **BRANCH}, 'required': ['period']}},
+    {'name': 'day_checks',
+     'description': ("What stood out on a day, for spotting money going missing: jobs cancelled before payment "
+                     "(who took, who cancelled), customers' files opened with nothing made of them, drawers that "
+                     "didn't balance, petty cash, wallet credit added or spent, price cuts, price-list changes, "
+                     "customers' numbers changed, files deleted, MoMo payments with no or a reused reference. "
+                     "Facts with names, not verdicts: one is ordinary, the same name every day is a question."),
+     'input_schema': {'type': 'object', 'properties': {
+         'date': {'type': 'string', 'description': 'YYYY-MM-DD; today if left out.'}}}},
     {'name': 'who_owes',
      'description': ('Who owes us right now: customers with a balance left on a job, biggest first, with the '
                      'jobs; and credit accounts carrying a balance.'),
@@ -422,6 +430,14 @@ def _run_tool(name, args, sent):
                             branches=list(Branch.objects.filter(is_active=True, is_trading=True)))
     if name == 'money_report':
         return look.money_report(args.get('period', 'today'), args.get('branch', ''))
+    if name == 'day_checks':
+        from datetime import date as _date
+        from apps.finance.services.integrity import gather
+        try:
+            day = _date.fromisoformat(args['date']) if args.get('date') else None
+        except ValueError:
+            return {'error': 'Give the date as YYYY-MM-DD.'}
+        return gather(day)
     if name == 'whatsapp_chats':
         return look.whatsapp_chats(args.get('view') or 'waiting')
     if name == 'read_chat':

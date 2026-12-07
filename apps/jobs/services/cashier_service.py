@@ -453,6 +453,31 @@ def _handle_partial_credit(job, validated_data, result):
         logger.error(f"Partial credit failed: {e}", exc_info=True)
 
 
+def _tell_customer_wallet(customer, job, added, balance):
+    """
+    The customer hears that change went into their wallet (7 Dec 2026).
+    Consent was a box the cashier ticked, and nobody else ever knew: change
+    could be put in a friend's wallet and spent later. An SMS, since it
+    reaches any phone and needs no open WhatsApp window.
+    """
+    from django.utils import timezone
+    phone = getattr(customer, 'contact_phone', None) or getattr(customer, 'phone', '')
+    if not phone:
+        return
+    shop = getattr(job.branch, 'phone', '') or ''
+    call = f' Not you? Call Farhat on {shop}.' if shop else ' Not you? Please tell Farhat.'
+    text = (f'Farhat: GHS {added:,.2f} of your change was kept in your Farhat wallet '
+            f'({timezone.localdate():%d %b}). Wallet now GHS {balance:,.2f}, to use on your next job.{call}')
+
+    def send():
+        try:
+            from apps.storefront.services.sms import send_sms
+            send_sms(phone, text, kind='wallet')
+        except Exception:
+            logger.exception('Wallet SMS not sent to customer %s', customer.pk)
+    transaction.on_commit(send)
+
+
 def _apply_wallet_credit(job, requested_amount, wallet_consent, actor):
     """
     Applies job-redeemable wallet credit from an overpayment. Unlike
@@ -518,6 +543,8 @@ def _apply_wallet_credit(job, requested_amount, wallet_consent, actor):
             wallet_balance           = balance_after,
             wallet_last_activity_at  = now,
         )
+
+    _tell_customer_wallet(customer, job, actual_credit, balance_after)
 
     result = {
         'wallet_credit_added': str(actual_credit),

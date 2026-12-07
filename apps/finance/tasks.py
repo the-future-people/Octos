@@ -95,3 +95,10 @@ def remind_due_bills():
     """Bills due today and unpaid: one reminder each (3 Dec 2026)."""
     from apps.finance.services.billing import remind_due
     return remind_due()
+
+
+@shared_task
+def send_integrity_report():
+    """The day's checks to the owner's line (finance/services/integrity.py)."""
+    from apps.finance.services.integrity import send
+    send()

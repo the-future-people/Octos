@@ -405,3 +405,13 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
 - [x] Tests: core.tests_security_7dec (16); hr.tests stand-in user given the HR role; full suite: logo error only
 - [ ] After deploy: check my-address shows his real IP; set ADMIN_PATH if he uses admin; hr@ role is HQ_HR_MANAGER
 - [ ] Next: daily integrity report (be21u)
+
+# The day's checks on the owner's line (7 Dec 2026)
+- [x] finance/services/integrity.py: cancelled before payment (who took / who cancelled), files opened with nothing
+      made (the 30-min nudges), drawers off, petty cash, wallet credit added/spent, price cuts, price-list changes,
+      customers' numbers changed, files deleted, MoMo with no or a reused reference (90 days)
+- [x] Sent Mon-Sat 20:50 (beat integrity-report), once a day; "Nothing stood out today" when quiet
+- [x] Owner line tool day_checks (any date)
+- [x] Price-list changes now recorded (spine price.changed) with who, was, now
+- [x] Customer gets an SMS when change goes into their wallet
+- [x] Tests: finance.tests_integrity (11); full suite: logo error only
