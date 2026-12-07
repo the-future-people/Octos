@@ -291,6 +291,10 @@ def answer(pk):
         _decide(message.reply_id)
     if message.reply_id.startswith('say:'):
         _say_tap(message.reply_id)
+    if message.reply_id.startswith('act:'):
+        # Do it / Cancel on an action Octos asked about first (7 Dec 2026).
+        from apps.communications.assistant import boss
+        boss.tap_action(message.reply_id)
     if message.reply_id.startswith('partner:'):
         from apps.partners.services import review as partners
         partners.tap(message.reply_id)

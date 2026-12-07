@@ -151,8 +151,11 @@ class DecideTests(TestCase):
             f'/api/v1/recruitment/applications/{applicant.id}/decide/',
             {'decision': decision, 'rejection_reason': reason}, format='json',
         )
-        # Stand-in HR user: the view only needs someone signed in; the throttle needs a pk
-        force_authenticate(request, user=SimpleNamespace(is_authenticated=True, pk=1))
+        # Stand-in HR user: the throttle needs a pk, and since 7 Dec 2026 hiring
+        # is HR's (core/guards.py), so it has the HR manager's role.
+        force_authenticate(request, user=SimpleNamespace(is_authenticated=True, pk=1, is_superuser=False,
+                                                         is_business_owner=False,
+                                                         role=SimpleNamespace(name='HQ_HR_MANAGER')))
         return DecideApplicationView.as_view()(request, pk=applicant.id)
 
     def _applicant(self, status):

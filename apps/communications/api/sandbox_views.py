@@ -32,7 +32,8 @@ MOVING = {'image/gif', 'video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp
 
 def visitor(request):
     """A hash of the visitor's address: enough for a daily limit, never stored as the address."""
-    ip = (request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or request.META.get('REMOTE_ADDR', ''))
+    from apps.core.client_ip import client_ip
+    ip = client_ip(request) or ''
     return hashlib.sha256(f'sandbox:{ip}'.encode()).hexdigest()[:40]
 
 

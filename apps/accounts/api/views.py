@@ -162,10 +162,8 @@ class VerifyDownloadPinView(APIView):
             )
 
         # Log the download
-        ip = (
-            request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
-            or request.META.get('REMOTE_ADDR')
-        )
+        from apps.core.client_ip import client_ip
+        ip = client_ip(request)
         SheetDownloadLog.objects.create(
             sheet         = sheet,
             downloaded_by = request.user,

@@ -232,6 +232,11 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
+    # Proxies in front of Octos (Railway's edge): the client's address is this
+    # many from the end of X-Forwarded-For. Unset, DRF read the whole header,
+    # which the visitor writes, so every rate limit could be dodged (7 Dec 2026).
+    # Check with GET /api/v1/core/my-address/ (core/views.py).
+    'NUM_PROXIES': int(os.environ.get('TRUSTED_PROXIES', '1')),
     'DEFAULT_THROTTLE_CLASSES': (
         'rest_framework.throttling.AnonRateThrottle',
         'rest_framework.throttling.UserRateThrottle',
@@ -263,7 +268,9 @@ SIMPLE_JWT = {
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
 }
-PAYSTACK_SECRET_KEY = os.environ.get('PAYSTACK_SECRET_KEY', 'test-secret')
+# No default (7 Dec 2026): with 'test-secret' as the fallback, a missing variable meant payment
+# confirmations could be forged with a key anyone can read here. Unset, they are all refused.
+PAYSTACK_SECRET_KEY = os.environ.get('PAYSTACK_SECRET_KEY', '')
 PAYSTACK_PUBLIC_KEY = os.environ.get('PAYSTACK_PUBLIC_KEY', '')
 
 # mNotify, for the texts a customer actually reads: their code, their
@@ -314,6 +321,9 @@ OCTOS_OWNER_MODEL      = os.environ.get('OCTOS_OWNER_MODEL', '')
 ASGI_APPLICATION = 'config.asgi.application'
 
 _REDIS_URL = os.environ.get('REDIS_URL', 'redis://redis:6379/0')
+# Django's admin lives here, or nowhere when blank (config/urls.py, 7 Dec 2026).
+ADMIN_PATH = os.environ.get('ADMIN_PATH', 'admin/' if DEBUG else '')
+
 # A request slower than this is written to the log (core/timing.py).
 SLOW_REQUEST_MS = int(os.environ.get('SLOW_REQUEST_MS', '1000'))
 

@@ -329,6 +329,12 @@ class ScreenApplicationView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        # Hiring is HR's (7 Dec 2026): any logged-in person could move an
+        # application through to a staff account.
+        from apps.core.guards import HR_STAFF, refuse
+        refused = refuse(request.user, HR_STAFF)
+        if refused:
+            return refused
         applicant = get_object_or_404(Applicant, pk=pk)
 
         if applicant.status not in (Applicant.RECEIVED, Applicant.SCREENING):
@@ -368,6 +374,12 @@ class InviteToInterviewView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        # Hiring is HR's (7 Dec 2026): any logged-in person could move an
+        # application through to a staff account.
+        from apps.core.guards import HR_STAFF, refuse
+        refused = refuse(request.user, HR_STAFF)
+        if refused:
+            return refused
         applicant = get_object_or_404(Applicant, pk=pk)
 
         if applicant.status != Applicant.SCREENING:
@@ -432,6 +444,12 @@ class SubmitInterviewScoreView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        # Hiring is HR's (7 Dec 2026): any logged-in person could move an
+        # application through to a staff account.
+        from apps.core.guards import HR_STAFF, refuse
+        refused = refuse(request.user, HR_STAFF)
+        if refused:
+            return refused
         applicant = get_object_or_404(Applicant, pk=pk)
 
         if applicant.status not in (Applicant.INTERVIEW_SCHEDULED, Applicant.INTERVIEW_DONE):
@@ -470,6 +488,12 @@ class DecideApplicationView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        # Hiring is HR's (7 Dec 2026): any logged-in person could move an
+        # application through to a staff account.
+        from apps.core.guards import HR_STAFF, refuse
+        refused = refuse(request.user, HR_STAFF)
+        if refused:
+            return refused
         applicant = get_object_or_404(Applicant, pk=pk)
 
         serializer = DecideSerializer(data=request.data)
@@ -524,6 +548,12 @@ class AcceptOfferView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        # Hiring is HR's (7 Dec 2026): any logged-in person could move an
+        # application through to a staff account.
+        from apps.core.guards import HR_STAFF, refuse
+        refused = refuse(request.user, HR_STAFF)
+        if refused:
+            return refused
         applicant = get_object_or_404(Applicant, pk=pk)
 
         if applicant.status != Applicant.AWAITING_ACCEPTANCE:
@@ -583,6 +613,12 @@ class VerifyOnboardingInfoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        # Hiring is HR's (7 Dec 2026): any logged-in person could move an
+        # application through to a staff account.
+        from apps.core.guards import HR_STAFF, refuse
+        refused = refuse(request.user, HR_STAFF)
+        if refused:
+            return refused
         from django.db import transaction
         from apps.accounts.models import CustomUser, Role, StaffAssignment, PendingActivation
         from apps.accounts.assignment_service import AssignmentService, ConflictError
@@ -613,6 +649,9 @@ class VerifyOnboardingInfoView(APIView):
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
         employ_data = employ_serializer.validated_data
+        from apps.core.guards import OWNER_ONLY_ROLES, is_owner
+        if getattr(employ_data.get('role'), 'name', '') in OWNER_ONLY_ROLES and not is_owner(request.user):
+            return Response({'detail': 'Only the owner can give that role.'}, status=status.HTTP_403_FORBIDDEN)
         role        = employ_data['role']
         branch      = employ_data.get('branch')
         region      = employ_data.get('region')
@@ -826,6 +865,12 @@ class IssueOfferLetterView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        # Hiring is HR's (7 Dec 2026): any logged-in person could move an
+        # application through to a staff account.
+        from apps.core.guards import HR_STAFF, refuse
+        refused = refuse(request.user, HR_STAFF)
+        if refused:
+            return refused
         applicant = get_object_or_404(Applicant, pk=pk)
 
         if applicant.status != Applicant.INFORMATION_VERIFIED:
@@ -957,6 +1002,12 @@ class OnboardingRecordView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
+        # Hiring is HR's (7 Dec 2026): any logged-in person could move an
+        # application through to a staff account.
+        from apps.core.guards import HR_STAFF, refuse
+        refused = refuse(request.user, HR_STAFF)
+        if refused:
+            return refused
         applicant  = get_object_or_404(Applicant, pk=pk)
         onboarding = get_object_or_404(OnboardingRecord, applicant=applicant)
         return Response(OnboardingRecordSerializer(onboarding).data)

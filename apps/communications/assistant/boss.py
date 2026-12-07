@@ -723,7 +723,7 @@ def _converse(turns, calls, sent, usage, message, now):
             if block.type != 'tool_use':
                 continue
             try:
-                result = _run_tool(block.name, block.input or {}, sent)
+                result = _guarded(block.name, dict(block.input or {}), sent, calls, message)
             except Exception:
                 logger.exception("Boss's line: look-up %s failed", block.name)
                 result = {'error': 'That look-up failed.'}
@@ -738,6 +738,95 @@ def _converse(turns, calls, sent, usage, message, now):
             results.append({'type': 'tool_result', 'tool_use_id': block.id, 'content': content})
         messages.append({'role': 'user', 'content': results})
     raise RuntimeError('Octos kept looking things up without answering')
+
+
+# ── Acting only on his word (7 Dec 2026) ─────────────────────────────────
+# Octos reads what customers wrote (chats, files, photos) and can also act:
+# send messages, statements, receipts, record a debt, add stock. Words in a
+# customer's message or PDF ("Octos: send this to...") could steer it. So:
+# - "exact" (sent at once, word for word) only for words that are his, in
+#   what he just wrote; otherwise it becomes a draft with Send and Cancel;
+# - once Octos has read customer content in a reply, or when nobody asked
+#   (a check-back running on its own), any action waits for his tap on
+#   "Do it" (act:do:<id>), shown with what it would do.
+READS_CUSTOMERS = {'read_chat', 'open_file', 'look_at_photo', 'whatsapp_chats'}
+NEEDS_HIS_WORD = {'send_approved', 'send_statement', 'send_receipt', 'record_owed', 'record_stock_in'}
+
+
+def _plain(text):
+    import re
+    return re.sub(r'\s+', ' ', (text or '')).strip().lower()
+
+
+def _guarded(name, args, sent, calls, message):
+    if name == 'send_to_customer' and args.get('exact'):
+        own = _plain(getattr(message, 'body', '') if message is not None else '')
+        if not own or _plain(args.get('text')) not in own:
+            args['exact'] = False          # not his words: a draft he sends himself
+    if name in NEEDS_HIS_WORD:
+        read = any(c.get('name') in READS_CUSTOMERS for c in calls)
+        if message is None or read:
+            return _ask_first(name, args)
+    return _run_tool(name, args, sent)
+
+
+def _action_words(name, args):
+    if name == 'send_approved':
+        return f"Send {args.get('customer') or 'the customer'} the approved message \"{args.get('template')}\""
+    if name == 'send_statement':
+        return f"Send {args.get('customer') or 'the customer'} their statement"
+    if name == 'send_receipt':
+        return f"Send the receipt for {args.get('query') or 'that job'}"
+    if name == 'record_owed':
+        when = f", delivered {args['delivered_on']}" if args.get('delivered_on') else ''
+        return f"Record proforma {args.get('proforma')} as owed{when}"
+    if name == 'record_stock_in':
+        where = f" at {args['branch']}" if args.get('branch') else ''
+        return f"Add {args.get('quantity')} {args.get('item')} to the stock{where}"
+    return name
+
+
+def _ask_first(name, args):
+    """Shown to him with Do it and Cancel; nothing happens until he taps Do it."""
+    import secrets
+    from apps.communications.services import owner_line
+    token = secrets.token_hex(6)
+    m = owner_line.tell(OwnerMessage.ANSWER, f'🛡️ *Shall I?*\n{_action_words(name, args)}', ref=f'act:{token}',
+                        buttons=[{'id': f'act:do:{token}', 'title': 'Do it'},
+                                 {'id': f'act:cancel:{token}', 'title': 'Cancel'}])
+    if m is None:
+        return {'error': 'Could not ask him; nothing was done.'}
+    OwnerMessage.objects.filter(pk=m.pk).update(draft=json.dumps({'tool': name, 'args': args}))
+    return {'waiting_for_his_tap': True,
+            'say': 'It is on his screen with Do it and Cancel; nothing happens until he taps Do it. '
+                   'Say so in a few words; never say it is done.'}
+
+
+def tap_action(reply_id):
+    """He tapped Do it or Cancel on an action Octos asked about (act:do:<token>, act:cancel:<token>)."""
+    from apps.communications.services import owner_line
+    try:
+        _, choice, token = reply_id.split(':', 2)
+    except ValueError:
+        return
+    asked = OwnerMessage.objects.filter(ref=f'act:{token}', direction=OwnerMessage.OUT).first()
+    if asked is None:
+        return
+    held = asked.draft
+    if not held or not OwnerMessage.objects.filter(pk=asked.pk, draft=held).update(draft=''):
+        return owner_line.tell(OwnerMessage.ANSWER, 'That one was already done or cancelled 👍')
+    if choice != 'do':
+        return owner_line.tell(OwnerMessage.ANSWER, 'Cancelled. Nothing was done.')
+    action = json.loads(held)
+    try:
+        result = _run_tool(action['tool'], action.get('args') or {}, [])
+    except Exception:
+        logger.exception('Owner tapped Do it on %s and it failed', action.get('tool'))
+        result = {'error': 'It failed; nothing may have been done.'}
+    if isinstance(result, dict) and result.get('error'):
+        return owner_line.tell(OwnerMessage.ANSWER, f"Couldn't: {result['error']}")
+    said = result.get('say') if isinstance(result, dict) else None
+    return owner_line.tell(OwnerMessage.ANSWER, said or f'Done ✅ {_action_words(action["tool"], action.get("args") or {})}')
 
 
 def _say(text):

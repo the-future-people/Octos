@@ -635,12 +635,8 @@ def _trigger_monthly_summary(monthly_close):
 
 def _get_ip(request):
     """Extract real IP from request, handling proxies."""
-    if not request:
-        return None
-    x_forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded:
-        return x_forwarded.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR')
+    from apps.core.client_ip import client_ip
+    return client_ip(request)
 
 def on_weekly_report_saved(sender, instance, created, **kwargs):
     """Fires on WeeklyReport save. Triggers weekly risk on LOCKED."""

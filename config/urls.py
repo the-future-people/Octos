@@ -4,6 +4,25 @@ from django.http import JsonResponse
 
 def health_check(request):
     return JsonResponse({'status': 'ok'})
+
+
+def _my_address(request):
+    """
+    GET /api/v1/core/my-address/  (the owner or a superuser): what the server
+    sees of your address, to check TRUSTED_PROXIES (7 Dec 2026). "used" should
+    be your real public address; if it is an internal one, the setting is off.
+    """
+    from rest_framework_simplejwt.authentication import JWTAuthentication
+    from apps.core.client_ip import client_ip
+    try:
+        found = JWTAuthentication().authenticate(request)
+    except Exception:
+        found = None
+    user = found[0] if found else None
+    if user is None or not (user.is_superuser or getattr(user, 'is_business_owner', False)):
+        return JsonResponse({'detail': 'Not found.'}, status=404)
+    return JsonResponse({'used': client_ip(request), 'remote_addr': request.META.get('REMOTE_ADDR'),
+                         'forwarded_for': request.META.get('HTTP_X_FORWARDED_FOR', '')})
 from rest_framework_simplejwt.views import TokenRefreshView
 from apps.accounts.api.views import AuditedTokenObtainPairView
 from django.conf import settings
@@ -20,8 +39,7 @@ from config.views import (
 urlpatterns = [
     # Health check
     path('api/v1/health/', health_check, name='health'),
-    # Admin
-    path('admin/', admin.site.urls),
+    path('api/v1/core/my-address/', _my_address, name='my-address'),
 
     # Auth
     path('api/v1/auth/token/',         AuditedTokenObtainPairView.as_view(), name='token-obtain'),
@@ -75,3 +93,10 @@ urlpatterns = [
 
 path('portal/hr/', hr_portal_view, name='hr-portal'),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+
+# Django's admin (7 Dec 2026): at a private address of your choosing
+# (ADMIN_PATH on Railway), and nowhere at all when it is not set. At /admin/
+# it was a login page anyone could try passwords on, without limit, for
+# full control of the database.
+if getattr(settings, 'ADMIN_PATH', ''):
+    urlpatterns.insert(0, path(settings.ADMIN_PATH.strip('/') + '/', admin.site.urls))

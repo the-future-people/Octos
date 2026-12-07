@@ -1,6 +1,6 @@
 from decimal import Decimal
 import json
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.storefront.models import Lead, OnlineOrder
@@ -536,6 +536,7 @@ class PaymentFeeTests(TestCase):
         self.assertEqual(fee, Decimal('0.20'))
         self.assertEqual(net, Decimal('9.80'))
 
+@override_settings(PAYSTACK_SECRET_KEY='test-secret')
 class PaystackWebhookTests(TestCase):
     """
     What marks an order paid. Not the customer returning to the page:

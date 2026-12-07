@@ -7,6 +7,11 @@ Run via:
 
 from django.utils import timezone
 from apps.accounts.models import CustomUser, Role
+import secrets
+
+# A fresh password each run (7 Dec 2026): 'Farhat@2026' was written here, and three live
+# accounts still had it.
+_password = secrets.token_urlsafe(12)
 
 # ── 1. Create FINANCE role if it doesn't exist ────────────────────────────
 role, role_created = Role.objects.get_or_create(
@@ -34,11 +39,11 @@ user, created = CustomUser.objects.get_or_create(
 )
 
 if created:
-    user.set_password('Farhat@2026')
+    user.set_password(_password)
     user.save()
     print(f"Created Finance user: {user.full_name}")
     print(f"  Email      : finance@farhat.com")
-    print(f"  Password   : Farhat@2026")
+    print(f"  Password   : {_password}  (shown once: give it to them, then they change it)")
     print(f"  Employee ID: FIN-001")
     print(f"  Branch     : None (HQ level)")
     print(f"  User ID    : {user.id}")

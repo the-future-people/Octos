@@ -388,3 +388,20 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
       fall through and reload the list twice
 - [x] Tests: core.tests_timing (11); tests_live adjusted; full suite: only the local logo error
 - [ ] After a day of numbers: decide on processes (Daphne x1), connection pool (psycopg 3), answers worker
+
+# Security fixes (7 Dec 2026, from the review)
+- [x] Real client address: DRF NUM_PROXIES (TRUSTED_PROXIES, 1) and core/client_ip.py for audit logs and the
+      sandbox limit; GET /api/v1/core/my-address/ (owner) to check it
+- [x] Seed scripts make a fresh password each run ('Farhat@2026' was live on finance@, belt@, regional@)
+- [x] Django admin only at ADMIN_PATH (unset in production = off)
+- [x] Paystack key has no default: unset refuses every webhook
+- [x] core/guards.py: petty cash and floats and sheet notes = BM; a cashier counts only their own drawer, once;
+      credit approval = belt manager; POS settle and transfer reconcile = finance/BM; invoices and receipts
+      inside your branch (404 outside)
+- [x] Hiring = HR roles; only the owner gives SUPER_ADMIN (onboarding could create any role)
+- [x] Owner line: exact only for his own words (else a draft); after reading customer content, or when
+      nobody asked, statements/receipts/approved messages/owed/stock wait for his Do it tap
+- [x] Repo: pdf-check/ (real customer invoices), recon dumps, get_token.py removed; .dockerignore
+- [x] Tests: core.tests_security_7dec (16); hr.tests stand-in user given the HR role; full suite: logo error only
+- [ ] After deploy: check my-address shows his real IP; set ADMIN_PATH if he uses admin; hr@ role is HQ_HR_MANAGER
+- [ ] Next: daily integrity report (be21u)

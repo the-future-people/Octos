@@ -252,6 +252,11 @@ class DailySalesSheetNotesView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        from apps.core.guards import refuse
+        refused = refuse(request.user, {'BRANCH_MANAGER'}, sheet.branch_id)
+        if refused:
+            return refused
+
         if sheet.status != DailySalesSheet.Status.OPEN:
             return Response(
                 {'detail': 'Cannot edit a closed sheet.'},
@@ -377,6 +382,11 @@ class CashierFloatSetView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        from apps.core.guards import refuse
+        refused = refuse(request.user, {'BRANCH_MANAGER'}, sheet.branch_id)
+        if refused:
+            return refused
+
         serializer = CashierFloatSetSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -428,6 +438,19 @@ class CashierFloatCloseView(APIView):
                 {'detail': 'Float record not found.'},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        # Their own count, once (7 Dec 2026): anyone could submit any
+        # cashier's closing cash, as often as they liked, so a short drawer
+        # could be counted again until it balanced. A correction is the BM's.
+        from apps.core.guards import is_owner, refuse
+        sheet_branch = getattr(float_record.daily_sheet, 'branch_id', None)
+        manager = refuse(request.user, {'BRANCH_MANAGER'}, sheet_branch) is None
+        if float_record.cashier_id != request.user.pk and not manager:
+            return Response({'detail': "Only the cashier counts their own drawer."}, status=status.HTTP_403_FORBIDDEN)
+        counted = float_record.is_signed_off or bool(float_record.closing_cash)   # 0 until a count is in
+        if counted and not manager:
+            return Response({'detail': 'Your closing count is already in. The branch manager can correct it.'},
+                            status=status.HTTP_409_CONFLICT)
 
         serializer = CashierFloatCloseSerializer(data=request.data)
         if not serializer.is_valid():
@@ -927,6 +950,12 @@ class PettyCashCreateView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        from apps.core.guards import refuse
+        # Petty cash is the BM's to approve, never the taker's own (7 Dec 2026).
+        refused = refuse(request.user, {'BRANCH_MANAGER'}, sheet.branch_id)
+        if refused:
+            return refused
+
         if sheet.status != DailySalesSheet.Status.OPEN:
             return Response(
                 {'detail': 'Cannot record petty cash on a closed sheet.'},
@@ -1006,6 +1035,12 @@ class POSTransactionSettleView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        from apps.core.guards import FINANCE_ROLES, refuse
+        refused = refuse(request.user, {'BRANCH_MANAGER'} | FINANCE_ROLES,
+                         getattr(txn.daily_sheet, 'branch_id', None))
+        if refused:
+            return refused
+
         if txn.status != POSTransaction.Status.PENDING:
             return Response(
                 {'detail': f"Transaction is already {txn.status}."},
@@ -1040,6 +1075,12 @@ class ReceiptDetailView(generics.RetrieveAPIView):
         'job', 'job__intake_by', 'cashier'
     ).prefetch_related('job__line_items__service')
 
+    def get_queryset(self):
+        # Only receipts of branches this person sees (7 Dec 2026).
+        from apps.core.guards import visible_branch_ids
+        ids = visible_branch_ids(self.request.user)
+        return self.queryset if ids is None else self.queryset.filter(job__branch_id__in=ids)
+
 
 class ReceiptSendWhatsAppView(APIView):
     """
@@ -1056,6 +1097,11 @@ class ReceiptSendWhatsAppView(APIView):
                 {'detail': 'Receipt not found.'},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        from apps.core.guards import refuse
+        refused = refuse(request.user, branch_id=receipt.job.branch_id)
+        if refused:
+            return refused
 
         # Checked now, sent by the worker (17 Nov 2026): the cashier can close
         # the receipt or move on, and it still goes.
@@ -1109,6 +1155,11 @@ class ReceiptThermalView(APIView):
                 {'detail': 'Receipt not found.'},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        from apps.core.guards import refuse
+        refused = refuse(request.user, branch_id=receipt.job.branch_id)
+        if refused:
+            return refused
 
         engine = ReceiptEngine(receipt.job.branch)
         text = engine.format_thermal(receipt)
@@ -1332,6 +1383,11 @@ class CreditAccountApproveView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        from apps.core.guards import refuse
+        refused = refuse(request.user, {'BELT_MANAGER'}, account.branch_id)
+        if refused:
+            return refused
+
         serializer = CreditAccountApproveSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -1454,6 +1510,11 @@ class BranchTransferCreditReconcileView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        from apps.core.guards import FINANCE_ROLES, refuse
+        refused = refuse(request.user, {'BELT_MANAGER'} | FINANCE_ROLES)
+        if refused:
+            return refused
+
         if transfer.status == BranchTransferCredit.Status.RECONCILED:
             return Response(
                 {'detail': 'Already reconciled.'},
@@ -1517,8 +1578,8 @@ class DailySalesSheetPDFView(APIView):
 
         # Log download (only if not view-only)
         if not view_only:
-            ip = (request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
-                  or request.META.get('REMOTE_ADDR'))
+            from apps.core.client_ip import client_ip
+            ip = client_ip(request)
             SheetDownloadLog.objects.create(
                 sheet=sheet, downloaded_by=request.user, ip_address=ip or None
             )
@@ -1822,7 +1883,13 @@ class InvoiceDetailView(generics.RetrieveAPIView):
     def get_queryset(self):
         return Invoice.objects.select_related(
             'branch', 'job', 'generated_by'
-        ).prefetch_related('line_items__service')
+        ).prefetch_related('line_items__service').filter(**self._mine())
+
+    def _mine(self):
+        # Only invoices of branches this person sees (7 Dec 2026).
+        from apps.core.guards import visible_branch_ids
+        ids = visible_branch_ids(self.request.user)
+        return {} if ids is None else {'branch_id__in': ids}
 
 
 class InvoiceCreateView(APIView):
@@ -1871,6 +1938,11 @@ class InvoiceSendView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        from apps.core.guards import refuse
+        refused = refuse(request.user, branch_id=invoice.branch_id)
+        if refused:
+            return refused
+
         if invoice.pay_later and invoice.job_id:
             # A bill (3 Dec 2026) really goes: in their chat, as the approved
             # message, or by SMS; and says so when nothing reached them.
@@ -1897,6 +1969,11 @@ class InvoicePDFView(APIView):
             invoice = Invoice.objects.get(pk=pk)
         except Invoice.DoesNotExist:
             return Response({'detail': 'Invoice not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        from apps.core.guards import refuse
+        refused = refuse(request.user, branch_id=invoice.branch_id)
+        if refused:
+            return refused
 
         # Generate PDF if not exists
         if not invoice.pdf_path or not os.path.exists(invoice.pdf_path):

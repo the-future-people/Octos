@@ -6,6 +6,11 @@ Run via:
 """
 
 from apps.accounts.models import CustomUser, Role
+import secrets
+
+# A fresh password each run (7 Dec 2026): 'Farhat@2026' was written here, and three live
+# accounts still had it.
+_password = secrets.token_urlsafe(12)
 from apps.organization.models import Region
 
 # ── Guards ────────────────────────────────────────────────
@@ -32,11 +37,11 @@ else:
         )
 
         if created:
-            user.set_password('Farhat@2026')
+            user.set_password(_password)
             user.save()
             print(f"Created Regional Manager: {user.full_name}")
             print(f"  Email      : regional@farhat.com")
-            print(f"  Password   : Farhat@2026")
+            print(f"  Password   : {_password}  (shown once: give it to them, then they change it)")
             print(f"  Employee ID: RGM-001")
             print(f"  Region     : {region.name}")
             print(f"  User ID    : {user.id}")
