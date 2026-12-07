@@ -369,3 +369,10 @@ From the last 5 days' replies sent after a person opened a file or had the chat 
       instructions are the person's. Shop hours only
 - [x] Tests: tests_seen_4dec (11); tests_open_chat_27nov updated to the new rule; full suite: only the local logo error
 - [ ] After deploy: watch "Needs you" for the nudges, and that nobody waits past 30 minutes on a looked-at file
+
+# Weekly filing stuck after filing (7 Dec 2026)
+- [x] Week 30 Nov - 5 Dec crosses a month end: outstanding_week saw a half missing but always prepared from the
+      Saturday, so it kept showing the filed December half and never the November one. Each half is now owed on
+      its own (traded and unfiled), and the earliest is prepared from its own last day
+- [x] Block names the part: "Monday, 30 November: the part of the week in November."
+- [x] Tests: SplitWeekTests (3), failing before the fix

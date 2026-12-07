@@ -32,6 +32,7 @@ class WeeklyReportService:
         be the thing everything depends on, so a week nobody prepared is
         still a week that can be filed.
         """
+        import calendar
         from datetime import timedelta
         from apps.finance.models import DailySalesSheet, WeeklyReport
 
@@ -44,32 +45,38 @@ class WeeklyReportService:
         monday = today - timedelta(days=today.weekday())
         cursor = monday - timedelta(days=7)
 
-        outstanding = None
+        outstanding = None      # the last day of the earliest half still owed
         while cursor >= WeeklyReportService.ENFORCED_FROM:
             saturday = cursor + timedelta(days=5)
 
-            # A week nobody traded in is not owed. Sheets alone do not
-            # mean trading: one opens every morning whether anyone comes
-            # in or not.
-            traded = DailySalesSheet.objects.filter(
-                branch=branch, date__range=[cursor, saturday],
-            ).exclude(total_jobs_created=0).exists()
+            # A week split by a month boundary is two filings, one in each
+            # month, and each half is owed on its own: the earliest unfiled
+            # half is the one to prepare. 7 Dec 2026: Monday 30 November to
+            # Saturday 5 December. The block saw a half missing but always
+            # prepared from the Saturday, so it showed the December half,
+            # already filed, again and again, and the November half never.
+            halves = []
+            start = cursor
+            while start <= saturday:
+                month_end = start.replace(day=calendar.monthrange(start.year, start.month)[1])
+                halves.append((start, min(saturday, month_end)))
+                start = month_end + timedelta(days=1)
 
-            if traded:
-                # A week split by a month boundary is two filings, one in
-                # each month. Checking only the Monday's month would find
-                # the first half and pass while the second was never
-                # filed at all.
-                months = {cursor.month, saturday.month}
+            for first, last in reversed(halves):
+                # A half nobody traded in is not owed. Sheets alone do not
+                # mean trading: one opens every morning whether anyone
+                # comes in or not.
+                traded = DailySalesSheet.objects.filter(
+                    branch=branch, date__range=[first, last],
+                ).exclude(total_jobs_created=0).exists()
                 filed = WeeklyReport.objects.filter(
                     branch      = branch,
                     year        = cursor.isocalendar()[0],
                     week_number = cursor.isocalendar()[1],
-                    month__in   = months,
-                ).exclude(status=WeeklyReport.Status.DRAFT).count()
-
-                if filed < len(months):
-                    outstanding = cursor
+                    month       = first.month,
+                ).exclude(status=WeeklyReport.Status.DRAFT).exists()
+                if traded and not filed:
+                    outstanding = last
 
             cursor -= timedelta(days=7)
 
@@ -78,10 +85,9 @@ class WeeklyReportService:
 
         # Prepared here rather than assumed to exist. This is the
         # guarantee; Saturday is only the convenience, and a week nobody
-        # prepared is still a week that must be filed.
-        report, _ = WeeklyReportService.prepare(
-            branch, today=outstanding + timedelta(days=5),
-        )
+        # prepared is still a week that must be filed. Prepared from the
+        # half's last day, so it is that half (and that month) it builds.
+        report, _ = WeeklyReportService.prepare(branch, today=outstanding)
         return report
 
     @staticmethod

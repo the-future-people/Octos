@@ -98,3 +98,48 @@ class PrepareLeavesFiledWeeksAloneTests(TestCase):
         again.refresh_from_db()
         self.assertEqual(again.status, WeeklyReport.Status.LOCKED)
         self.assertEqual(again.total_cash, Decimal('600.00'))
+
+
+class SplitWeekTests(TestCase):
+    """
+    A week across a month end is two filings (7 Dec 2026). Monday 30 November
+    to Saturday 5 December: the December half was filed, and the block kept
+    showing it, filed, while the November half was never asked for.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.branch = make_org('-SW')
+        monday = date(2026, 11, 30)
+        for i in range(6):
+            DailySalesSheet.objects.create(
+                branch=cls.branch, date=monday + timedelta(days=i), status='CLOSED',
+                total_jobs_created=10, total_cash=Decimal('300.00'))
+
+    def owed(self):
+        return WeeklyReportService.outstanding_week(self.branch, today=date(2026, 12, 7))
+
+    def file(self, report):
+        WeeklyReport.objects.filter(pk=report.pk).update(status=WeeklyReport.Status.LOCKED)
+
+    def test_each_half_is_asked_for_in_turn(self):
+        first = self.owed()
+        self.assertEqual((first.month, first.date_from, first.date_to), (11, date(2026, 11, 30), date(2026, 11, 30)))
+        self.file(first)
+        second = self.owed()
+        self.assertEqual((second.month, second.date_from, second.date_to), (12, date(2026, 12, 1), date(2026, 12, 5)))
+        self.file(second)
+        self.assertIsNone(self.owed())
+
+    def test_the_december_half_filed_first_asks_for_november_not_december_again(self):
+        december, _ = WeeklyReportService.prepare(self.branch, today=date(2026, 12, 5))
+        self.file(december)
+        owed = self.owed()
+        self.assertEqual(owed.month, 11)
+        self.assertFalse(owed.is_locked)
+
+    def test_a_half_nobody_traded_in_is_not_owed(self):
+        DailySalesSheet.objects.filter(branch=self.branch, date=date(2026, 11, 30)).update(total_jobs_created=0)
+        december, _ = WeeklyReportService.prepare(self.branch, today=date(2026, 12, 5))
+        self.file(december)
+        self.assertIsNone(self.owed())
