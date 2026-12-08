@@ -401,6 +401,9 @@ def _issue_receipt(job, validated_data, actor, payment_method, split_legs, amoun
 
         result['receipt_number'] = receipt.receipt_number
         result['receipt_id']     = receipt.id
+        # What the receipt screen needs to offer a number when there is none (8 Dec 2026).
+        result['receipt_phone']  = receipt.customer_phone
+        result['receipt_name']   = receipt.customer_name
 
     except Exception as e:
         logger.error(f"ReceiptEngine failed: {e}", exc_info=True)

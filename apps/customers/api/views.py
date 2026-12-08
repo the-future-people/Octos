@@ -222,6 +222,12 @@ class CreditAccountApproveView(APIView):
                 {'detail': 'Pending credit account not found.'},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        # The belt manager's or the owner's (8 Dec 2026): the second door to
+        # the same approval, missed on 7 Dec, open to any logged-in person.
+        from apps.core.guards import refuse
+        refused = refuse(request.user, {'BELT_MANAGER'}, account.branch_id)
+        if refused:
+            return refused
 
         from django.utils import timezone
         account.status      = CreditAccount.Status.ACTIVE

@@ -415,3 +415,12 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
 - [x] Price-list changes now recorded (spine price.changed) with who, was, now
 - [x] Customer gets an SMS when change goes into their wallet
 - [x] Tests: finance.tests_integrity (11); full suite: logo error only
+
+# A walk-in's receipt on WhatsApp (8 Dec 2026)
+- [x] The till's number box takes 024 412 3456, +233..., 233...; "Send on WhatsApp" turns on by itself when a
+      number is typed for a walk-in; a wrong number shows in red; a known number shows their name
+- [x] Receipt engine looks the number up: a known customer is named on the receipt and linked to the job;
+      a new number goes as a walk-in (the old walk-in profile never saved: full_name has no setter)
+- [x] Receipt screen: a number box when the receipt has none; send-whatsapp takes {phone}
+- [x] The customers app's credit approval: belt manager or owner (missed on 7 Dec)
+- [x] Tests: finance.tests_walkin_receipt (5); finance/jobs/customers/core: logo error only; checked in a browser

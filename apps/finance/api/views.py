@@ -1103,9 +1103,18 @@ class ReceiptSendWhatsAppView(APIView):
         if refused:
             return refused
 
+        engine = ReceiptEngine(receipt.job.branch)
+        # A number typed on the receipt screen (8 Dec 2026): a walk-in's
+        # receipt had none, and there was nowhere to give one.
+        phone = str(request.data.get('phone') or '').strip()
+        if phone:
+            problem = engine.add_number(receipt, phone)
+            if problem:
+                return Response({'detail': problem}, status=status.HTTP_400_BAD_REQUEST)
+
         # Checked now, sent by the worker (17 Nov 2026): the cashier can close
         # the receipt or move on, and it still goes.
-        queued, reason = ReceiptEngine(receipt.job.branch).queue_whatsapp(receipt)
+        queued, reason = engine.queue_whatsapp(receipt)
         if queued:
             return Response({'detail': 'Sending on WhatsApp. You can carry on.', 'queued': True},
                             status=status.HTTP_202_ACCEPTED)

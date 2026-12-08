@@ -158,10 +158,11 @@ class ReceiptEngine:
             amount_paid,
         )
 
-        # ── Auto-create minimal customer profile for walk-in ──────────
-        if not job.customer and phone:
-            self._create_walkin_profile(job, customer_name, phone)
-
+        # A new number stays on the receipt only (8 Dec 2026). The profile
+        # this used to make never saved (it set full_name, which has no
+        # setter), and a record named "Walk-in Customer" would only clutter
+        # the customer list: the number reaches them, and the next time they
+        # write to us on WhatsApp they can be registered properly.
         return receipt
 
     # ── WhatsApp delivery ─────────────────────────────────────────────────
@@ -550,6 +551,14 @@ class ReceiptEngine:
                 job.customer.display_name or 'Customer',
                 getattr(job.customer, 'contact_phone', '') or walk_in_phone,
             )
+        # A number typed at the till for a walk-in job (8 Dec 2026): a
+        # customer we already know is named on the receipt and linked to the
+        # job; a new number goes as a walk-in.
+        known = self._known_customer(walk_in_phone)
+        if known is not None:
+            job.customer = known
+            job.save(update_fields=['customer', 'updated_at'])
+            return known.display_name or 'Customer', known.contact_phone or walk_in_phone
         # No record, but the job is linked to a WhatsApp chat (11 Nov 2026):
         # the chat names them, so the receipt can always be matched to the
         # person and their chat, never just "Walk-in Customer".
@@ -580,34 +589,40 @@ class ReceiptEngine:
 
         return subtotal, vat_amount, nhil_amount, getfund_amount
 
-    def _create_walkin_profile(self, job, name: str, phone: str) -> None:
-        """
-        Auto-create a minimal CustomerProfile for a walk-in customer
-        who provided a phone number for receipt delivery.
-        Links the profile back to the job.
-        """
+    @staticmethod
+    def _known_customer(phone):
+        """The customer this number belongs to, in any stored form, or None."""
+        if not phone:
+            return None
+        from apps.customers.models import CustomerProfile
+        from apps.customers.selectors import get_customer_by_phone
         try:
-            from apps.customers.models import CustomerProfile
+            return get_customer_by_phone(phone=phone)
+        except (CustomerProfile.DoesNotExist, Exception):
+            return None
 
-            customer = CustomerProfile.objects.create(
-                full_name = name or 'Walk-in Customer',
-                phone     = phone,
-                branch    = self.branch,
-                is_walkin = True,
-            )
-            job.customer = customer
-            job.save(update_fields=['customer', 'updated_at'])
-
-            logger.info(
-                'ReceiptEngine: created walk-in profile %s for job %s',
-                customer.pk,
-                job.job_number,
-            )
-        except Exception:
-            logger.exception(
-                'ReceiptEngine: failed to create walk-in profile for job %s',
-                job.job_number,
-            )
+    def add_number(self, receipt, phone):
+        """
+        A number for a receipt that had none, or a corrected one, typed on
+        the receipt screen (8 Dec 2026). Known customers are named and linked
+        to a walk-in job. Returns '' or why the number won't do.
+        """
+        from apps.core.phones import to_international
+        if not to_international(phone or ''):
+            return 'That number doesn\'t look right. Type the 10 digits, starting with 0.'
+        update = ['customer_phone']
+        receipt.customer_phone = phone
+        job = receipt.job
+        if job is not None and job.customer_id is None:
+            known = self._known_customer(phone)
+            if known is not None:
+                job.customer = known
+                job.save(update_fields=['customer', 'updated_at'])
+                receipt.customer_name = known.display_name or receipt.customer_name
+                receipt.customer_phone = known.contact_phone or phone
+                update.append('customer_name')
+        receipt.save(update_fields=update)
+        return ''
 
     # ── Class-level convenience ───────────────────────────────────────────
 
