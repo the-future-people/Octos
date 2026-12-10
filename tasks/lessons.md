@@ -1209,3 +1209,13 @@ so no invoice ever got its PDF and nobody knew. Same week: a later commit quietl
 dropped the 18 Nov ?job= filter its own test covered. Rule: a try/except around a
 side effect catches the side effect's failures, never an import; and run the module's
 existing tests before committing a change to the file they cover.
+
+## A C library used from two threads at once killed the server (10 Dec 2026)
+Counting a folder of files sent two at a time; each request read its PDF with
+pypdfium2 in its own thread. PDFium is not thread-safe: two reads at once corrupted
+its memory ("double free or corruption") and killed the whole process, so both
+uploads failed while one at a time worked. My tests sent files one by one, and my
+browser check used tiny PDFs that finished before they overlapped. Rule: before
+using a native library (PDFium, LibreOffice, image codecs) in a request, check
+whether it is thread-safe; if not, put it behind one lock per process, and test it
+from several threads at once with real-sized files.

@@ -440,3 +440,5 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
   boxes, a logo over ~1.5 cm); coloured text, blue links and Word's blue headings stay B&W; thin line charts read
   as B&W (the row can be set to All colour). Jobs: 17 new tests; full suite: logo error only; checked in a browser
   (desktop job + invoice, phone). A job's title now names each service once.
+- Fix (10 Dec, evening): selecting many files at once failed. PDFium crashed the server when two files were read
+  together (reproduced: "double free or corruption"); reads now take turns behind one lock. Test from 4 threads.

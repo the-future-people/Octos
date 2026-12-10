@@ -95,6 +95,15 @@ class CountingTests(SimpleTestCase):
         c.save()
         self.assertEqual(bulk_files.count(out.getvalue(), 'refs.pdf')['colour'], [])
 
+    def test_files_counted_at_the_same_time_take_turns(self):
+        # Two reads at once crashed the whole server (10 Dec 2026): a folder's
+        # files are counted two at a time.
+        from concurrent.futures import ThreadPoolExecutor
+        data = pdf(40, colour=tuple(range(1, 40, 3)))
+        with ThreadPoolExecutor(4) as pool:
+            counts = list(pool.map(lambda _: bulk_files.read_pdf(data)[0], range(8)))
+        self.assertEqual(counts, [40] * 8)
+
     def test_a_blank_page_still_counts(self):
         from reportlab.pdfgen import canvas
         out = io.BytesIO()

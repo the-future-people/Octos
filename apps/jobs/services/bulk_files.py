@@ -28,6 +28,7 @@ their pages from it. What the counter chooses is what to print it as
 how many copies.
 """
 import os
+import threading
 from datetime import datetime, time as dtime, timedelta
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -54,6 +55,12 @@ SHEET_EXTENSIONS = ('.xlsx', '.xls', '.xlsm', '.ods', '.csv')
 PICTURE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff')
 
 MODES = ('found', 'bw', 'colour')
+
+# PDFium reads one document at a time per process. Two files read at once
+# (a folder dropped in, two counted together) corrupted its memory and
+# killed the whole server (10 Dec 2026, "double free or corruption"), so
+# every read waits its turn. A read takes well under a second a page.
+PDFIUM = threading.Lock()
 
 
 class Unreadable(Exception):
@@ -116,6 +123,11 @@ def count(content, name, content_type=''):
 
 def read_pdf(pdf):
     """(pages, [numbers of the colour pages]). Raises Unreadable."""
+    with PDFIUM:
+        return _read_pdf(pdf)
+
+
+def _read_pdf(pdf):
     import pypdfium2 as pdfium
     try:
         document = pdfium.PdfDocument(pdf)
