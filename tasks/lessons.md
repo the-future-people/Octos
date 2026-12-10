@@ -1219,3 +1219,13 @@ browser check used tiny PDFs that finished before they overlapped. Rule: before
 using a native library (PDFium, LibreOffice, image codecs) in a request, check
 whether it is thread-safe; if not, put it behind one lock per process, and test it
 from several threads at once with real-sized files.
+
+## A copy that crosses the ocean, and a control that shows nothing (10 Dec 2026)
+Making a job from a folder of files was slow: each held file was downloaded from R2
+(Western Europe) and uploaded again, one after another, inside the request. Locally
+the disk made it instant, so I never saw it. Rule: when a file moves from one record
+to another in the same bucket, move the name, not the bytes; and time anything that
+touches storage per file against the real bucket's distance, not local disk.
+Same day: "For all files" needed a second press on Apply, and the rows only said
+"Usual paper", so Khofi saw nothing change. Rule: a choice for everything applies
+as it is made, and each row shows the result by name.

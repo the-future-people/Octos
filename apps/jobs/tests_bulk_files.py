@@ -254,8 +254,13 @@ class CounterTests(JobsFixtureMixin, TestCase):
         self.assertEqual(job.estimated_cost, Decimal('61.50'))
         files = JobFile.objects.filter(job=job)
         self.assertEqual(files.count(), 1)
-        self.assertEqual(files.get().line_item, bw)
+        record = files.get()
+        self.assertEqual(record.line_item, bw)
         self.assertFalse(StagedUpload.objects.exists())
+        # The held file became the job's without a copy, and still opens.
+        self.assertTrue(record.file.name.startswith('staged/'))
+        with record.file.open('rb') as handle:
+            self.assertTrue(handle.read(5).startswith(b'%PDF'))
 
     def test_a_token_that_was_altered_is_refused(self, *_):
         token = self.counted(pdf(2), 'Cover.pdf')['token']

@@ -7,7 +7,7 @@ operator in the same shape as an online one: its file, the verdict the
 customer was told, and which line it belongs to.
 
     read(token, service, specs)   the staged upload behind a verdict, or a refusal
-    attach(job, staged, user)     each line's file onto the job, after it is made
+    attach(job, staged, user)     each line's file onto the job, after it is made (moved, not copied)
 """
 
 from rest_framework import serializers
@@ -51,9 +51,10 @@ def attach(job, staged_per_line, user):
             checks=staged.checks,
             **staged.measured(),
         )
-        staged.file.open('rb')
-        record.file.save(staged.original_filename, staged.file, save=False)
+        # The stored file becomes the job's as it is: no copy. Copying meant
+        # downloading every file from the bucket and uploading it again, one
+        # after another, while the counter waited (10 Dec 2026: a folder of
+        # files took far too long to become a job). Only the staging row goes.
+        record.file.name = staged.file.name
         record.save()
-        staged.file.close()
-        staged.file.delete(save=False)
         staged.delete()

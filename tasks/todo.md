@@ -442,3 +442,6 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
   (desktop job + invoice, phone). A job's title now names each service once.
 - Fix (10 Dec, evening): selecting many files at once failed. PDFium crashed the server when two files were read
   together (reproduced: "double free or corruption"); reads now take turns behind one lock. Test from 4 threads.
+- Tweaks (10 Dec, evening): making the job moved each file by downloading and re-uploading it to R2 one by one;
+  the job now takes the held file as it is (no copy). "For all files" changes every file as it is chosen (no
+  Apply), and each row names the paper it prints on.
