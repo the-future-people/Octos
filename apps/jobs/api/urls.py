@@ -7,6 +7,7 @@ from . import coordinator_views
 from . import operator_views
 from . import file_views
 from . import desk_views
+from .bulk_file_views import BulkFileCountView, BulkFileQuoteView
 from .pulse_views import BranchPulseView
 from .today_views import AttendantTodayView
 from .service_photo_views import ServicePhotoView
@@ -27,6 +28,9 @@ urlpatterns = [
     path('<int:pk>/transition/', views.JobTransitionView.as_view(),  name='job-transition'),
     path('<int:pk>/files/',      views.JobFileUploadView.as_view(),  name='job-file-upload'),
     path('addons/quote/', AddonQuoteView.as_view(), name='addon-quote'),
+    # A folder of files at the counter: counted, then priced (10 Dec 2026).
+    path('files/count/', BulkFileCountView.as_view(), name='bulk-file-count'),
+    path('files/quote/', BulkFileQuoteView.as_view(), name='bulk-file-quote'),
     # Files. MEDIA_URL points here, so file.url resolves to this view
     # rather than to a path served straight off disk.
     path('files/<int:pk>/', file_views.JobFileDownloadView.as_view(), name='job-file'),

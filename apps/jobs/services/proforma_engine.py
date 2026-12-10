@@ -78,7 +78,7 @@ class ProformaEngine:
 
     # ── Pricing ──────────────────────────────────────────────────
 
-    def _price_lines(self, raw_lines):
+    def _price_lines(self, raw_lines, held_ok=frozenset()):
         """
         Price each requested line and return the stored line_items shape
         plus the subtotal.
@@ -106,6 +106,21 @@ class ProformaEngine:
             pages    = int(line.get('pages') or 1)
 
             specs = dict(line.get('specifications') or {})
+
+            # A file from a dropped folder (10 Dec 2026): its pages as Octos
+            # counted them, and the file held for the job this becomes. A
+            # revision keeps a file only the proforma already held.
+            held = None
+            if line.get('bulk'):
+                from apps.jobs.services.bulk_files import line_from
+                staged, counted = line_from(line['bulk'], service)
+                pages, held = counted['pages'], staged.pk
+                specs.update(counted['specifications'])
+                if counted['is_color']:
+                    specs['is_color'] = True
+            elif line.get('held_file') and line['held_file'] in held_ok:
+                held = line['held_file']
+
             specs['pages'] = pages
             for key in ('width_in', 'height_in', 'ring_size', 'output_mode'):
                 if line.get(key) not in (None, ''):
@@ -148,6 +163,7 @@ class ProformaEngine:
                                     for k, v in specs.items() if k != 'pages'},
                 'addons'         : addons,
                 'own_total'      : str(own),
+                'held_file'      : held,
                 'unit_price'     : str((line_total / quantity).quantize(Decimal('0.01'))),
                 'total'          : str(line_total),
             })
@@ -173,7 +189,7 @@ class ProformaEngine:
             self.branch.code, timezone.localdate().year,
         )
 
-        return ProformaInvoice.objects.create(
+        proforma = ProformaInvoice.objects.create(
             branch          = self.branch,
             customer        = customer,
             issued_to       = customer.display_name,
@@ -192,6 +208,9 @@ class ProformaEngine:
             issued_by       = actor,
             notes           = notes,
         )
+        from apps.jobs.services.bulk_files import hold_with
+        hold_with(proforma)
+        return proforma
 
     # ── Issue ────────────────────────────────────────────────────
 
@@ -266,7 +285,8 @@ class ProformaEngine:
                 f"current prices."
             )
 
-        priced, subtotal = self._price_lines(raw_lines)
+        held_ok = frozenset(li.get('held_file') for li in proforma.line_items if li.get('held_file'))
+        priced, subtotal = self._price_lines(raw_lines, held_ok)
 
         base = proforma.proforma_number.split('-v')[0]
 
@@ -295,6 +315,8 @@ class ProformaEngine:
         proforma.status = ProformaInvoice.Status.SUPERSEDED
         proforma.save(update_fields=['status', 'updated_at'])
 
+        from apps.jobs.services.bulk_files import hold_with
+        hold_with(revision)
         return revision
 
     # ── Convert ──────────────────────────────────────────────────
@@ -566,6 +588,9 @@ class ProformaEngine:
                     line_total = Decimal(str(a['total'])),
                     position   = i,
                 )
+        # Files from a dropped folder, held since the proforma was made.
+        from apps.jobs.services.bulk_files import attach_held
+        attach_held(job, proforma, actor)
         return job
 
     # ── Expiry ───────────────────────────────────────────────────

@@ -218,6 +218,9 @@ class JobLineItemCreateSerializer(serializers.Serializer):
     delivery       = serializers.CharField(required=False, allow_null=True, default=None)
     # The artwork checked at the counter, the same check the app uses.
     artwork_token  = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    # A file from a dropped folder (jobs/services/bulk_files.py): {token,
+    # part: bw|colour, mode, pages}. Its pages come from what Octos counted.
+    bulk           = serializers.DictField(required=False, write_only=True)
     # The finishing chosen at the counter: add-on ids, or dicts with
     # 'service' and, for packing, 'per_copy'. Priced by the server.
     addons         = serializers.ListField(required=False, default=list, write_only=True)
@@ -640,6 +643,7 @@ class JobCreateSerializer(serializers.ModelSerializer):
             bulk_saving  = 0
             priced_items = []
             staged_files = []   # each line's checked file, or None
+            bulk_held    = set()   # dropped files already given a line
             addon_lines  = []   # each line's priced finishing
 
             for item_data in line_items_data:
@@ -665,6 +669,24 @@ class JobCreateSerializer(serializers.ModelSerializer):
                             specs['pages'] = str(sheets)
                             item_data['specifications'] = specs
                     item_data['file_source'] = JobLineItem.UPLOAD
+                # A file from a dropped folder: its black-and-white or colour
+                # part, pages as Octos counted them. The file goes with the job
+                # once, on the first of its lines (10 Dec 2026).
+                bulk = item_data.pop('bulk', None)
+                if bulk and not token:
+                    from apps.jobs.services.bulk_files import line_from
+                    try:
+                        held, line = line_from(bulk, svc)
+                    except ValueError as problem:
+                        raise serializers.ValidationError(str(problem))
+                    item_data['pages'] = line['pages']
+                    item_data['is_color'] = line['is_color']
+                    item_data['specifications'] = {**(item_data.get('specifications') or {}),
+                                                   **line['specifications']}
+                    item_data['file_source'] = JobLineItem.UPLOAD
+                    if held.pk not in bulk_held:
+                        bulk_held.add(held.pk)
+                        staged = held
                 staged_files.append(staged)
                 pg    = item_data.get('pages', 1)
                 sets  = item_data.get('sets', 1)
@@ -726,8 +748,9 @@ class JobCreateSerializer(serializers.ModelSerializer):
                     'line_total': line_total,
                 })
                 
-            # Auto-generate title from services
-            names = [i['service'].name for i in priced_items]
+            # Auto-generate title from services, each once: a folder of files
+            # is many lines of the same printing (10 Dec 2026).
+            names = list(dict.fromkeys(i['service'].name for i in priced_items))
             if len(names) == 1:
                 validated_data['title'] = names[0]
             elif len(names) <= 3:

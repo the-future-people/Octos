@@ -24,6 +24,9 @@ WORD_TYPES = {
     'text/rtf',
 }
 WORD_EXTENSIONS = ('.docx', '.doc', '.odt', '.rtf')
+# Slides convert the same way, a page per slide (10 Dec 2026: files off a
+# flash drive at the counter). Needs LibreOffice Impress (the Dockerfile).
+SLIDE_EXTENSIONS = ('.pptx', '.ppt', '.odp')
 TIMEOUT = 90
 
 
@@ -41,6 +44,11 @@ def is_word(name, content_type=''):
     return (name or '').lower().endswith(WORD_EXTENSIONS)
 
 
+def is_slides(name):
+    """A PowerPoint-like deck, by its name."""
+    return (name or '').lower().endswith(SLIDE_EXTENSIONS)
+
+
 def pdf_name(name):
     """project.docx -> project.pdf"""
     stem = os.path.splitext(os.path.basename(name or ''))[0] or 'document'
@@ -48,12 +56,13 @@ def pdf_name(name):
 
 
 def to_pdf(content, name):
-    """The PDF bytes of a Word-like document. Raises ConversionFailed."""
+    """The PDF bytes of a Word-like document or a deck. Raises ConversionFailed."""
     soffice = shutil.which('soffice') or shutil.which('libreoffice')
     if not soffice:
         raise ConversionFailed("Word files can't be converted on this server yet.")
     lowered = (name or '').lower()
-    ext = next((e for e in WORD_EXTENSIONS if lowered.endswith(e)), '.docx')
+    ext = next((e for e in WORD_EXTENSIONS + SLIDE_EXTENSIONS if lowered.endswith(e)), '.docx')
+    what = 'That PowerPoint file' if ext in SLIDE_EXTENSIONS else 'That Word file'
     with tempfile.TemporaryDirectory(prefix='octos-word-') as work:
         source = os.path.join(work, 'input' + ext)
         with open(source, 'wb') as handle:
@@ -65,9 +74,9 @@ def to_pdf(content, name):
             done = subprocess.run(command, capture_output=True, timeout=TIMEOUT,
                                   env={**os.environ, 'HOME': work})
         except subprocess.TimeoutExpired:
-            raise ConversionFailed('That Word file took too long to convert.')
+            raise ConversionFailed(f'{what} took too long to convert.')
         out = os.path.join(work, 'input.pdf')
         if done.returncode != 0 or not os.path.exists(out) or os.path.getsize(out) == 0:
-            raise ConversionFailed("That Word file couldn't be converted.")
+            raise ConversionFailed(f"{what} couldn't be converted.")
         with open(out, 'rb') as handle:
             return handle.read()

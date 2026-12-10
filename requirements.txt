@@ -21,6 +21,8 @@ prompt_toolkit==3.0.52
 psycopg2-binary==2.9.11
 PyJWT==2.11.0
 pypdf==6.9.0
+# Drawing PDF pages small, to see which are in colour (counter files, 10 Dec 2026).
+pypdfium2==5.15.2
 python-crontab==3.3.0
 python-dateutil==2.9.0.post0
 python-decouple==3.8

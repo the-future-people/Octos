@@ -424,3 +424,19 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
 - [x] Receipt screen: a number box when the receipt has none; send-whatsapp takes {phone}
 - [x] The customers app's credit approval: belt manager or owner (missed on 7 Dec)
 - [x] Tests: finance.tests_walkin_receipt (5); finance/jobs/customers/core: logo error only; checked in a browser
+
+# A job or an invoice from a folder of files (10 Dec 2026, mock A + B's set-up column)
+- [x] jobs/services/bulk_files.py: count each file (Word/PowerPoint through PDF, PDF, pictures; Excel asks),
+      every page counted as it is (no blank skipping), colour pages found page by page (pypdfium2)
+- [x] Each file held (StagedUpload, 6 h) behind a signed claim: pages and colour pages can't be typed over
+- [x] POST jobs/files/count/ (one file) and jobs/files/quote/ (all rows, priced as job creation prices)
+- [x] Job lines: a file's B&W and colour parts are two lines, pages from the claim; the file goes with the job once
+- [x] Invoice (proforma): same lines; the files are held with it and go onto the job when it becomes one
+- [x] New Job: "From files" tile, drop zone, for-all bar, rows with a set-up column (as found / all B&W / all colour,
+      which services), copies, page strips; cart shows the files as one block
+- [x] Dockerfile: Impress for PowerPoint; requirements: pypdfium2
+- [x] Tests, build, browser check
+- Review: every page counted (blank ones too, as decided); colour = a patch of real colour (photos, chart bars,
+  boxes, a logo over ~1.5 cm); coloured text, blue links and Word's blue headings stay B&W; thin line charts read
+  as B&W (the row can be set to All colour). Jobs: 17 new tests; full suite: logo error only; checked in a browser
+  (desktop job + invoice, phone). A job's title now names each service once.

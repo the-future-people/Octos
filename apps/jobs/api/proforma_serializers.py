@@ -28,6 +28,10 @@ class ProformaLineSerializer(serializers.Serializer):
     height_in      = serializers.DecimalField(max_digits=8, decimal_places=2, required=False, allow_null=True, default=None)
     specifications = serializers.DictField(required=False, default=dict)
     addons         = serializers.ListField(required=False, default=list)
+    # A file from a dropped folder (jobs/services/bulk_files.py), its pages
+    # as Octos counted them; on a revision, the file the line already holds.
+    bulk           = serializers.DictField(required=False)
+    held_file      = serializers.IntegerField(required=False, allow_null=True, default=None)
 
 
 class ProformaCreateSerializer(serializers.Serializer):
