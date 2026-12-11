@@ -1236,3 +1236,13 @@ wait or a busy worker. Octos's AssistantRun reasons showed the real cause in one
 line: "a person has taken over this conversation" on every message until the
 30+10-minute take-back. Rule: for any "why did Octos say / not say X", pull the
 AssistantRun reasons for that chat first; they name the rule that fired.
+
+## A minute exactly is a timeout, not slowness (11 Dec 2026)
+Customers' files took 2s, 62s or 124s to be ready, nothing in between, whatever
+their size. On 26-27 Nov I shortened WhatsApp's download timeouts for the same
+pattern and it stayed. Timing each step on the server showed WhatsApp hands a file
+over in under half a second: the minute was the R2 client's own default (60s to
+connect, 60s to hear back, then retry). Rule: when waits cluster at exact multiples
+of a number, find every client with that default timeout on the path, including
+libraries we never configured (boto, redis, smtp), and time each hop live before
+changing anything.

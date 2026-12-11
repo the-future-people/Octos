@@ -456,3 +456,10 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
 - Not Octos: Jasco and Medo scanned the counter QR, so the attendant had them (log: "signed qr"); no receipt
   either time. Esther's receipt said "Nancy": the record was named from her CV at the counter.
 - Review: 13 new tests replay the chats; communications 815 OK; full suite: logo error only.
+
+# Customers' files slow to arrive (11 Dec 2026)
+- Data: 109 files this week: 70 ready in under 10s, 21 at ~62s, 18 at ~124s, none between; size no matter.
+- Live timing: WhatsApp answers in 0.2-0.3s and the file downloads in 0.2-0.5s, so the minute is after.
+- Cause: R2 client defaults (connect 60s, read 60s, then retry): one or two hung attempts per slow file.
+- [x] R2 client: connect 5s, read 20s, keep-alive, standard retries (config/settings.py). Nothing else changes.
+- [ ] After deploy: rerun the week's arrival script; expect no 62/124 cluster.

@@ -184,6 +184,12 @@ MEDIA_ROOT = Path(config('MEDIA_ROOT_PATH', default=str(BASE_DIR / 'media')))
 # and no keys. The switch is the presence of R2_BUCKET_NAME.
 R2_BUCKET_NAME = config('R2_BUCKET_NAME', default='')
 
+def _r2_client_config():
+    from botocore.config import Config
+    return Config(connect_timeout=5, read_timeout=20, tcp_keepalive=True,
+                  retries={'max_attempts': 4, 'mode': 'standard'})
+
+
 if R2_BUCKET_NAME:
     _media_storage = {
         'BACKEND': 'storages.backends.s3.S3Storage',
@@ -201,6 +207,18 @@ if R2_BUCKET_NAME:
             'default_acl': None,
             'querystring_auth': False,
             'file_overwrite': False,
+            # How long to wait on R2 (11 Dec 2026). The client's own defaults
+            # are 60 seconds to connect and 60 to hear back, then try again.
+            # Customers' files sat at "Receiving the file..." for almost
+            # exactly 62 or 124 seconds (a third of the week's files, a
+            # 0.01 MB Word file the same as a PDF) while WhatsApp handed each
+            # one over in under half a second: one or two attempts to reach
+            # R2 hung for the full minute before the next went straight
+            # through. A connection that is going to open opens within a
+            # second or two, so a dead one is dropped after 5 and the next
+            # try made at once; kept-alive connections are checked so a
+            # silently dropped one isn't reused.
+            'client_config': _r2_client_config(),
         },
     }
 else:
