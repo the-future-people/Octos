@@ -47,6 +47,18 @@ LOOP_WINDOW = timedelta(minutes=10)
 FAST_REPLIES = 2        # replies within ECHO_SECONDS of Octos's, in the window: an auto-reply
 RUNAWAY_REPLIES = 15    # Octos replies in the window: a ceiling no human conversation reaches
 SHADOW_PREFIX = 'Octos would say: '
+# A business's own automatic reply (10 Dec 2026): Naj Couture's "Thank you
+# for contacting Naj Couture Ltd! Please let us know how we can help you."
+# got "Good to hear from you again, Ms. Sackey… what can we help you with?"
+# Two automatic systems answering each other helps nobody: Octos says
+# nothing to one. Words a business's away message uses, not a customer.
+AWAY_MESSAGE = re.compile(
+    r"thank(?:s| you) for (?:contacting|reaching out to|messaging|getting in touch with|your message|your enquiry)"
+    r"|we(?:'ll|\u2019ll| will| shall) (?:get back|respond|reply|revert) to you"
+    r"|(?:currently|presently) (?:away|unavailable|closed|out of (?:the )?office)"
+    r"|this is an? auto(?:mated|matic)?[ -]?(?:reply|response|message)"
+    r"|please leave (?:us )?(?:your|a) (?:name|message)"
+    r"|(?:our )?(?:business|office|working) hours are", re.IGNORECASE)
 # Sent when Octos can't safely answer (a blocked reply, a failure): no
 # figures in it, so it can never be wrong, and the customer isn't left
 # in silence while a person is brought in.
@@ -311,13 +323,25 @@ def respond(conversation_id, trigger_id=None, now=None):
     ctx = None
 
     try:
-        silent = _silence(conversation, trigger, now)
+        beside = ''
+        if conversation.handled_by == Conversation.STAFF and not conversation.handoff_reason:
+            beside, why = beside_a_person(conversation, trigger, now)
+            if beside == 'wait':
+                _look_again(conversation, trigger, now)
+                return _finish(run, AssistantRun.SKIPPED, started, reason=why)
+            if beside == 'closed' and mode == 'live':
+                from apps.communications.services import handover
+                handover.take_back(conversation, why)
+                conversation.refresh_from_db()
+                beside = ''
+        silent = _silence(conversation, trigger, now, beside=bool(beside))
         if silent:
             return _finish(run, AssistantRun.SKIPPED, started, reason=silent)
 
         # When to speak and when to wait (assistant/counter.py): counter
-        # visits, a file with no words, a batch already acknowledged.
-        counter_step = counter.step(conversation, trigger, now)
+        # visits, a file with no words, a batch already acknowledged. A
+        # question beside a person has had its 3 minutes already.
+        counter_step = None if beside == 'question' else counter.step(conversation, trigger, now)
         if counter_step is not None:
             said, why = counter_step
             if said:
@@ -337,7 +361,7 @@ def respond(conversation_id, trigger_id=None, now=None):
         from apps.organization.models import Branch
         ctx = Context(conversation, list(Branch.objects.filter(is_trading=True, is_active=True)), trigger)
         typing_since = _show_typing(trigger)
-        reply = _converse(conversation, ctx, run)
+        reply = _converse(conversation, ctx, run, note=_beside_note(conversation) if beside == 'question' else '')
         run.tool_calls = ctx.calls
         if ctx.out_of_lookups and not ctx.handoff:
             # It answered with what it had (30 Nov 2026): a person checks.
@@ -346,7 +370,7 @@ def respond(conversation_id, trigger_id=None, now=None):
                            'Please check what it told the customer and take it from there.')
 
         # A person may have stepped in while Octos was writing (17 Nov 2026).
-        stepped_in = _stepped_in(conversation, trigger)
+        stepped_in = _stepped_in(conversation, trigger, beside=bool(beside))
         if stepped_in:
             return _finish(run, AssistantRun.SKIPPED, started, reason=stepped_in, reply=reply)
 
@@ -364,7 +388,7 @@ def respond(conversation_id, trigger_id=None, now=None):
 
         _natural_pause(typing_since, trigger)
         # And once more after the pause: the last moment before it goes.
-        stepped_in = _stepped_in(conversation, trigger)
+        stepped_in = _stepped_in(conversation, trigger, beside=bool(beside))
         if stepped_in:
             return _finish(run, AssistantRun.SKIPPED, started, reason=stepped_in, reply=reply)
         _act(mode, conversation, run, text=reply, handoff=ctx.handoff)
@@ -397,7 +421,7 @@ def respond(conversation_id, trigger_id=None, now=None):
 
 # ── Guards ─────────────────────────────────────────────────────────────
 
-def _stepped_in(conversation, trigger):
+def _stepped_in(conversation, trigger, beside=False):
     """
     A reason not to send what Octos has just written, or None (17 Nov 2026).
 
@@ -408,7 +432,7 @@ def _stepped_in(conversation, trigger):
     again (that newer message gets its own answer, with everything in view).
     """
     fresh = Conversation.objects.filter(pk=conversation.pk).values('handled_by', 'handoff_reason').first()
-    if fresh and fresh['handled_by'] == Conversation.STAFF and not fresh['handoff_reason']:
+    if not beside and fresh and fresh['handled_by'] == Conversation.STAFF and not fresh['handoff_reason']:
         return 'a person took over while Octos was writing'
     if trigger is None:
         return None
@@ -456,6 +480,74 @@ TAKEN_BACK_NOTE = (
     "a while, a short sorry for the wait, then the next useful step. If a person opened their files, the team "
     "has seen them. Never ask what the chat already answers and never send a general check-in. If the chat "
     "shows nothing is left to do, reply with no text.")
+
+# A chat a person has (10 Dec 2026, the week's chats). A staff reply takes
+# the chat over, and Octos then said nothing at all until the 30-minute
+# reminder and its 10 minutes ran out: GPS's "Are you there up to what
+# time?" was answered 41 minutes later, Eunice's "Is it ready? Can I come?"
+# never. A chat taken over one day stayed silent into the next: her 6:29am
+# question waited for Khofi at 8:05. Now, beside a person:
+#   a plain question (hours, "is it ready?", "can I come?") that nobody on
+#   the team answers within 3 minutes, Octos answers, and only that; the
+#   chat stays theirs;
+#   with the shop closed and nobody from the team writing for an hour, the
+#   chat comes back to Octos, which answers as it does after hours.
+QUESTION_WAIT = timedelta(minutes=3)
+CLOSED_QUIET = timedelta(hours=1)
+QUESTIONS = ('info_question', 'status_question')
+QUESTION_HELD = 'a person has this chat: their question is theirs for 3 minutes'
+
+
+def beside_a_person(conversation, trigger, now):
+    """
+    In a chat a person has taken over: ('question' | 'closed' | 'wait' | '', why).
+    'question' and 'closed' let Octos answer this message; 'wait' means look
+    again when 3 minutes have passed; '' means it is the person's.
+    """
+    from apps.spine import presence
+    if trigger is None or trigger.direction != Message.INBOUND:
+        return '', ''
+    staff = conversation.messages.filter(direction=Message.OUTBOUND, is_internal_note=False,
+                                         sent_by__isnull=False)
+    if staff.filter(created_at__gt=trigger.created_at).exists():
+        return '', 'a person answered'
+    if not counter.shop_open(now):
+        # The person's last sign of life: their last message, or taking the chat.
+        signs = [t for t in (staff.order_by('-created_at').values_list('created_at', flat=True).first(),
+                             conversation.handled_since) if t]
+        if not signs or now - max(signs) >= CLOSED_QUIET:
+            return 'closed', 'the shop is closed and nobody from the team has written for an hour'
+        return '', ''
+    if trigger.message_type != Message.TEXT or presence.texture(trigger) not in QUESTIONS:
+        return '', ''
+    if now - trigger.created_at < QUESTION_WAIT:
+        return 'wait', QUESTION_HELD
+    return 'question', 'nobody on the team answered their question in 3 minutes'
+
+
+def _look_again(conversation, trigger, now):
+    """This message, looked at again once its 3 minutes are up. Once a message."""
+    # Twice at most: the look itself, and once more if a worker ran it a moment early.
+    if AssistantRun.objects.filter(conversation=conversation, trigger=trigger, reason=QUESTION_HELD).count() >= 2:
+        return
+    from django.db import transaction
+    from apps.communications.tasks import answer_whatsapp
+    seconds = max(5, int((trigger.created_at + QUESTION_WAIT - now).total_seconds()) + 2)
+    transaction.on_commit(lambda: answer_whatsapp.apply_async((conversation.pk, trigger.pk), countdown=seconds))
+
+
+def _beside_note(conversation):
+    """What Octos is told when it answers one question in a teammate's chat."""
+    person = (conversation.messages.filter(direction=Message.OUTBOUND, is_internal_note=False,
+                                           sent_by__isnull=False)
+              .select_related('sent_by').order_by('-created_at').first())
+    who = (person.sent_by.first_name if person else '') or 'A teammate'
+    return (f"{who} from the team is handling this chat and hasn't seen the customer's latest question yet. "
+            "Answer only that question, in a line or two, from what you can look up (opening hours, whether "
+            "their job is ready, where we are). Don't take a new order, price work the teammate is arranging, "
+            f"or change anything they've agreed: if the question is about that, say {who} will confirm shortly. "
+            "If the chat shows nothing is left to answer, reply with no text.")
+
 
 FOLLOW_UP_NOTE = (
     "The customer sent a file from outside the shop and then went quiet for a while; nobody on the team has "
@@ -519,8 +611,8 @@ def taken_back_since(conversation, message):
                                      occurred_at__gte=message.created_at).exists()
 
 
-def _silence(conversation, trigger, now):
-    """A reason to stay silent, or None."""
+def _silence(conversation, trigger, now, beside=False):
+    """A reason to stay silent, or None. `beside`: answering one question in a teammate's chat."""
     if not settings.ANTHROPIC_API_KEY:
         return 'no API key'
     if conversation.channel != Conversation.WHATSAPP:
@@ -529,12 +621,14 @@ def _silence(conversation, trigger, now):
         return 'marked spam'
     # Asking for a person doesn't mean Octos stops listening: until someone
     # actually takes over (the button, or replying), it keeps answering.
-    if conversation.handled_by == Conversation.STAFF and not conversation.handoff_reason:
+    if conversation.handled_by == Conversation.STAFF and not conversation.handoff_reason and not beside:
         return 'a person has taken over this conversation'
     if trigger is not None and trigger.kind == Message.REACTION:
         return 'a reaction needs no reply'
     if trigger is not None and trigger.kind == Message.UNSUPPORTED:
         return 'nothing WhatsApp passed on to read'
+    if trigger is not None and trigger.message_type == Message.TEXT and away_message(trigger.body):
+        return "their business's automatic reply: nothing to answer"
     visible = conversation.messages.filter(is_internal_note=False).order_by('-created_at')
     # A reaction (a thumbs-up on a receipt) is never the message waiting for
     # an answer: it neither starts a reply nor hides the question before it
@@ -581,6 +675,11 @@ def _silence(conversation, trigger, now):
     if _just_acknowledging(last, before) and not unheard:
         return 'the customer was only closing the conversation'
     return None
+
+
+def away_message(text):
+    """Whether these words are a business's automatic reply, not a customer writing."""
+    return bool(AWAY_MESSAGE.search(text or ''))
 
 
 def _show_typing(trigger):

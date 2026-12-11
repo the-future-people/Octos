@@ -101,15 +101,15 @@ class ThanksTests(Base):
         self.wrote(ago=timedelta(minutes=2))
         self.assertEqual(thanks.thank_branch(self.branch), 0)
 
-    def test_due_from_half_an_hour_before_closing_until_three_and_a_half_hours_after(self):
+    def test_due_from_half_an_hour_before_closing_until_nine_at_night(self):
         self.branch.opening_time, self.branch.closing_time = time(8, 0), time(18, 0)
         self.branch.save()
         at = lambda day, hour, minute: timezone.make_aware(datetime(2026, 11, day, hour, minute))
         self.assertTrue(thanks.due(self.branch, at(11, 17, 40)))     # Wednesday
         self.assertFalse(thanks.due(self.branch, at(11, 17, 20)))
         self.assertTrue(thanks.due(self.branch, at(11, 18, 5)))      # closed: late customers (24 Nov 2026)
-        self.assertTrue(thanks.due(self.branch, at(11, 21, 25)))
-        self.assertFalse(thanks.due(self.branch, at(11, 21, 35)))
+        self.assertTrue(thanks.due(self.branch, at(11, 20, 55)))
+        self.assertFalse(thanks.due(self.branch, at(11, 21, 0)))      # nothing after 9pm (10 Dec 2026)
         self.assertFalse(thanks.due(self.branch, at(15, 17, 40)))    # Sunday
 
 

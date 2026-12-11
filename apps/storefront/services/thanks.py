@@ -27,9 +27,14 @@ later, even after we've closed. Loretta paid at 7:29pm and Nene at 7:27pm,
 after the last run, and were never thanked. Now each chat is thanked at
 whichever is later: half an hour before closing, or three hours after
 their last job. Runs go on until three and a half hours after closing.
+
+10 Dec 2026 (Khofi, reading the week's chats): that sent thank-yous at
+10:25pm and 10:30pm (Fuseini, Oona). Now none lands after 9pm, and someone
+served in the evening is thanked by 8:30pm, never sooner than 45 minutes
+after their last job. Someone served after about 8:15pm isn't thanked.
 """
 import logging
-from datetime import timedelta
+from datetime import time, timedelta
 
 from django.utils import timezone
 
@@ -41,6 +46,24 @@ ONCE_IN = timedelta(days=7)
 BUSY = timedelta(minutes=15)
 AFTER_SERVED = timedelta(hours=3)          # never sooner than this after their last job
 LATE = timedelta(hours=3, minutes=30)      # runs go on this long after closing
+EVENING = time(20, 30)                     # someone served late is thanked by then
+SOONEST = timedelta(minutes=45)            # but never sooner than this after their last job
+LAST_SEND = time(21, 0)                    # and nothing goes after this
+
+
+def thank_from(served):
+    """When someone whose last job was at `served` may be thanked."""
+    at = served + AFTER_SERVED
+    local = timezone.localtime(served)
+    evening = local.replace(hour=EVENING.hour, minute=EVENING.minute, second=0, microsecond=0)
+    if at > evening:
+        at = max(evening, served + min(SOONEST, AFTER_SERVED))
+    return at
+
+
+def too_late(now):
+    """Past 9pm: no thank-you lands now."""
+    return timezone.localtime(now).time() >= LAST_SEND
 
 
 def due(branch, now=None):
@@ -48,7 +71,7 @@ def due(branch, now=None):
     from apps.organization.services import hours
 
     now = timezone.localtime(now or timezone.now())
-    if not hours.is_trading_day(branch, now.date()):
+    if too_late(now) or not hours.is_trading_day(branch, now.date()):
         return False
     closes = hours.closing_at(branch, now.date(), now.tzinfo)
     return closes - BEFORE_CLOSING <= now < closes + LATE
@@ -129,8 +152,8 @@ def thank_branch(branch, now=None):
     day = timezone.localdate(now)
     sent = 0
     for chat, customer, job in chats_served_today(branch, day):
-        if job is not None and now < job.created_at + AFTER_SERVED:
-            continue                     # served late: their turn comes three hours on
+        if job is not None and now < thank_from(job.created_at):
+            continue                     # their turn comes three hours on, or by 8:30pm
         try:
             sent += bool(thank(chat, customer, day, now, job=job))
         except Exception:

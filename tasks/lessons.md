@@ -1229,3 +1229,10 @@ touches storage per file against the real bucket's distance, not local disk.
 Same day: "For all files" needed a second press on Apply, and the rows only said
 "Usual paper", so Khofi saw nothing change. Rule: a choice for everything applies
 as it is made, and each row shows the result by name.
+
+## Read Octos's own decision log before guessing (11 Dec 2026)
+Reading the week's chats, I guessed the 40-minute answers came from the "being read"
+wait or a busy worker. Octos's AssistantRun reasons showed the real cause in one
+line: "a person has taken over this conversation" on every message until the
+30+10-minute take-back. Rule: for any "why did Octos say / not say X", pull the
+AssistantRun reasons for that chat first; they name the rule that fired.

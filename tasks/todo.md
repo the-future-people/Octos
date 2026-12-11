@@ -445,3 +445,14 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
 - Tweaks (10 Dec, evening): making the job moved each file by downloading and re-uploading it to R2 one by one;
   the job now takes the held file as it is (no copy). "For all files" changes every file as it is chosen (no
   Apply), and each row names the paper it prints on.
+
+# The week's chats, read together (7-10 Dec 2026)
+- [x] Beside a person: a plain question (hours, "is it ready?") nobody on the team answers in 3 minutes,
+      Octos answers, only that; the chat stays theirs (GPS 41 min, Eunice never)
+- [x] Shop closed and the person quiet for an hour: the chat comes back to Octos (Eunice 6:29am)
+- [x] A business's automatic reply gets nothing (Naj Couture)
+- [x] Never a name from something they send (Esther greeted "Nancy" from a CV)
+- [x] Thank-yous: by 8:30pm for evening customers, none after 9pm (10:25pm, 10:30pm)
+- Not Octos: Jasco and Medo scanned the counter QR, so the attendant had them (log: "signed qr"); no receipt
+  either time. Esther's receipt said "Nancy": the record was named from her CV at the counter.
+- Review: 13 new tests replay the chats; communications 815 OK; full suite: logo error only.

@@ -82,7 +82,10 @@ class BrainTests(TestCase):
         self.assertFalse(AssistantRun.objects.exists())
 
     def test_silent_when_a_person_has_the_conversation(self):
-        Conversation.objects.filter(pk=self.conv.pk).update(handled_by=Conversation.STAFF)
+        # Taken just now: a chat a person has gone quiet in after closing comes
+        # back to Octos after an hour (tests_chat_review_10dec.py).
+        Conversation.objects.filter(pk=self.conv.pk).update(handled_by=Conversation.STAFF,
+                                                            handled_since=timezone.now())
         model = Model(says(text('Hello')))
         run = self.run_with(model)
         self.assertEqual((run.decision, run.reason), (AssistantRun.SKIPPED, 'a person has taken over this conversation'))

@@ -124,6 +124,9 @@ class LateThanksTests(TestCase):
         self.chat = make_conversation(None, contact_phone='+233244000199', contact_name='Loretta')
         self.job = Job.objects.create(branch=self.branch, job_type=Job.INSTANT, title='Printing',
                                       estimated_cost=Decimal('12.00'))
+        # Served at 10am, so the evening rule (10 Dec 2026) doesn't come in.
+        from django.utils import timezone
+        self.job.created_at = timezone.localtime().replace(hour=10, minute=0, second=0, microsecond=0)
         served = patch.object(thanks, 'chats_served_today', return_value=[(self.chat, None, self.job)])
         self.thank = patch.object(thanks, 'thank', return_value=object())
         for p in (served, self.thank):
@@ -140,6 +143,23 @@ class LateThanksTests(TestCase):
 
     def test_three_hours_on_they_are_thanked(self):
         self.assertEqual(self.run_at(timedelta(hours=3, minutes=1)), 1)
+
+    def test_someone_served_in_the_evening_is_thanked_by_half_past_eight(self):
+        # 10 Dec 2026: Oona was thanked at 10:30pm, Fuseini at 10:25pm.
+        self.job.created_at = self.job.created_at.replace(hour=19, minute=27)
+        self.assertEqual(self.run_at(timedelta(minutes=55)), 0)          # 8:22pm: not yet
+        self.assertEqual(self.run_at(timedelta(hours=1, minutes=4)), 1)  # 8:31pm
+
+    def test_never_sooner_than_45_minutes_after_their_job(self):
+        self.job.created_at = self.job.created_at.replace(hour=20, minute=0)
+        self.assertEqual(self.run_at(timedelta(minutes=40)), 0)          # 8:40pm
+        self.assertEqual(self.run_at(timedelta(minutes=46)), 1)          # 8:46pm
+
+    def test_nothing_goes_after_nine(self):
+        at = self.job.created_at.replace(hour=20, minute=59)
+        self.assertFalse(thanks.too_late(at))
+        self.assertTrue(thanks.too_late(at.replace(hour=21, minute=0)))
+        self.assertFalse(thanks.due(self.branch, now=at.replace(hour=21, minute=10)))
 
 
 class SharedLinkRuleTests(TestCase):

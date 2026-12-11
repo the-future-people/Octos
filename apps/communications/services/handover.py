@@ -77,6 +77,20 @@ def hand_back(conversation, user=None, why=''):
             wake_octos(conversation, waiting)
 
 
+def take_back(conversation, why):
+    """
+    Octos takes a chat back and answers the message in hand itself (10 Dec
+    2026: the shop closed and nobody from the team writing for an hour).
+    No wake: the answer is already being written.
+    """
+    with transaction.atomic():
+        _switch(conversation, Conversation.OCTOS, reason='')
+        _note(conversation, f'Octos took the conversation back: {why}.', None)
+        record(kinds.OCTOS_TOOK_BACK, actor=Event.OCTOS,
+               conversation=conversation, customer=conversation.customer,
+               reason=f'Octos took the conversation back: {why}.')
+
+
 def octos_hands_over(conversation, reason):
     """Octos needs a person: hand over, say why, and alert whoever should come."""
     with transaction.atomic():
