@@ -16,21 +16,36 @@ def _digits(phone):
     return ''.join(c for c in (phone or '') if c.isdigit())
 
 
+def whatsapp_number(phone):
+    """
+    A chat's number in full international form, or None (11 Dec 2026).
+
+    WhatsApp's numbers always carry their country code, written as bare
+    digits ("16517672006"). Read as Ghanaian, a US number lost its country
+    and became +233517672006: Kevin's record and receipt had a number that
+    reached no one, and "This receipt has no phone number to send it to."
+    So a chat's number is read as international unless it is written the
+    Ghanaian way, with a leading 0, as some older chats are.
+    """
+    from apps.core.phones import to_international
+    raw = (phone or '').strip()
+    if not raw:
+        return None
+    if not raw.startswith(('+', '0')):
+        raw = '+' + _digits(raw)
+    return to_international(raw)
+
+
 def _forms(phone):
-    """Every way the shop might have stored this number."""
-    d = _digits(phone)
-    if len(d) < 9:
-        return []
-    tail = d[-9:]
-    return [f'+233{tail}', f'233{tail}', f'0{tail}']
+    """Every way the shop might have stored this number (apps.core.phones)."""
+    from apps.core.phones import lookup_forms
+    number = whatsapp_number(phone)
+    return lookup_forms(number) if number else []
 
 
 def _stored_form(phone):
-    """The number written the way existing customers' numbers are written."""
-    from apps.customers.models import CustomerProfile
-    tail = _digits(phone)[-9:]
-    international = CustomerProfile.objects.filter(phone__startswith='+').exists()
-    return f'+233{tail}' if international else f'0{tail}'
+    """The number written the way Octos keeps every number: international."""
+    return whatsapp_number(phone)
 
 
 def customer_for_chat(conversation):

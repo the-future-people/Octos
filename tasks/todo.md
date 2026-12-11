@@ -463,3 +463,14 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
 - Cause: R2 client defaults (connect 60s, read 60s, then retry): one or two hung attempts per slow file.
 - [x] R2 client: connect 5s, read 20s, keep-alive, standard retries (config/settings.py). Nothing else changes.
 - [ ] After deploy: rerun the week's arrival script; expect no 62/124 cluster.
+
+# Kevin's receipt "has no phone number" (11 Dec 2026)
+- Cause: chat_customer made records from a chat's last 9 digits as Ghanaian (+1 651 767 2006 -> +233 517 672 006);
+  the phone rule then rightly called it no number. Same code could also have matched a Ghanaian customer
+  who shares the last 9 digits.
+- [x] chat numbers read as international through apps.core.phones (bare WhatsApp digits get their +)
+- [x] fix_chat_numbers: shows, then --apply puts the country back on records made from a foreign chat, and on
+      their receipts; records older than the chat are listed for a person
+- Found, not changed: regulars.instruction asks `customer_for_chat(...) is not None`, a tuple, so always True
+  (Octos never asks a regular for details) and it makes a record for every chat it looks at. Ask Khofi.
+- Review: communications/customers/finance/jobs 1548 tests, logo error only.

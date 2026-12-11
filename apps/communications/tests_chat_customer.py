@@ -106,3 +106,81 @@ class LinkJobTests(CommunicationsTestBase):
         job = self._job()
         self.client.post(f'/api/v1/communications/{chat.pk}/link-job/', {'job': job.pk}, format='json')
         self.assertIn(job, chat.jobs.all())
+
+
+class ForeignChatNumberTests(CommunicationsTestBase):
+    """11 Dec 2026: Kevin's +1 651 767 2006 became +233 517 672 006, and his receipt had nowhere to go."""
+
+    def test_a_foreign_chat_keeps_its_own_country(self):
+        chat = make_conversation(self.branch, contact_phone='+16517672006', contact_name='Kevin')
+        customer, created = customer_for_chat(chat)
+        self.assertTrue(created)
+        self.assertEqual(customer.phone, '+16517672006')
+
+    def test_bare_digits_from_whatsapp_are_international(self):
+        chat = make_conversation(self.branch, contact_phone='16517672006', contact_name='Kevin')
+        customer, _ = customer_for_chat(chat)
+        self.assertEqual(customer.phone, '+16517672006')
+
+    def test_a_ghanaian_customer_with_the_same_last_nine_digits_is_not_taken_for_them(self):
+        ghanaian = CustomerProfile.objects.create(phone='+233517672006', first_name='Kwame')
+        chat = make_conversation(self.branch, contact_phone='+16517672006', contact_name='Kevin')
+        customer, created = customer_for_chat(chat)
+        self.assertTrue(created)
+        self.assertNotEqual(customer, ghanaian)
+
+    def test_ghanaian_chats_still_find_old_local_records(self):
+        existing = CustomerProfile.objects.create(phone='0244111230', first_name='Efua')
+        for written in ('+233244111230', '233244111230', '0244111230'):
+            with self.subTest(written=written):
+                chat = make_conversation(self.branch, contact_phone=written, contact_name='E')
+                self.assertEqual(customer_for_chat(chat)[0], existing)
+
+    def test_the_receipt_goes_to_a_foreign_number(self):
+        from apps.core.phones import to_international
+        chat = make_conversation(self.branch, contact_phone='+16517672006', contact_name='Kevin')
+        customer, _ = customer_for_chat(chat)
+        self.assertTrue(to_international(customer.phone))
+
+
+class FixChatNumbersTests(CommunicationsTestBase):
+
+    def make_kevin(self):
+        chat = make_conversation(self.branch, contact_phone='+16517672006', contact_name='Kevin')
+        kevin = CustomerProfile.objects.create(phone='+233517672006', first_name='Kevin')
+        chat.customer = kevin
+        chat.save(update_fields=['customer'])
+        return chat, kevin
+
+    def run_it(self, *args):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO()
+        call_command('fix_chat_numbers', *args, stdout=out)
+        return out.getvalue()
+
+    def test_it_only_shows_without_apply(self):
+        _, kevin = self.make_kevin()
+        said = self.run_it()
+        self.assertIn('WOULD customer', said)
+        kevin.refresh_from_db()
+        self.assertEqual(kevin.phone, '+233517672006')
+
+    def test_apply_puts_the_country_back(self):
+        _, kevin = self.make_kevin()
+        said = self.run_it('--apply')
+        self.assertIn('Fixed 1', said)
+        kevin.refresh_from_db()
+        self.assertEqual(kevin.phone, '+16517672006')
+        self.assertNotIn('517672006', said.replace('•', ''))   # numbers stay hidden
+
+    def test_a_record_older_than_the_chat_is_left_for_a_person(self):
+        ghanaian = CustomerProfile.objects.create(phone='+233517672006', first_name='Kwame')
+        chat = make_conversation(self.branch, contact_phone='+16517672006', contact_name='Kevin')
+        CustomerProfile.objects.filter(pk=ghanaian.pk).update(created_at=chat.created_at.replace(year=2025))
+        chat.customer = ghanaian
+        chat.save(update_fields=['customer'])
+        said = self.run_it('--apply')
+        self.assertIn('LOOK', said)
+        ghanaian.refresh_from_db()
+        self.assertEqual(ghanaian.phone, '+233517672006')
