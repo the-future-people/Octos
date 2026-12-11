@@ -1246,3 +1246,9 @@ connect, 60s to hear back, then retry). Rule: when waits cluster at exact multip
 of a number, find every client with that default timeout on the path, including
 libraries we never configured (boto, redis, smtp), and time each hop live before
 changing anything.
+
+## Two file names that differ only in capitals (11 Dec 2026)
+I added fromFiles.js beside FromFiles.jsx. Linux keeps them apart, so my build passed;
+Windows sees one name, so `import FromFiles from './FromFiles'` found the .js file and
+Khofi's build failed. Rule: never name two files in one folder alike but for case or
+extension; Khofi builds on Windows.
