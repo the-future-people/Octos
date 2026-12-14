@@ -1252,3 +1252,14 @@ I added fromFiles.js beside FromFiles.jsx. Linux keeps them apart, so my build p
 Windows sees one name, so `import FromFiles from './FromFiles'` found the .js file and
 Khofi's build failed. Rule: never name two files in one folder alike but for case or
 extension; Khofi builds on Windows.
+
+## Pictures in a delivery never arrived, and 2>/dev/null hid it (14 Dec 2026)
+be22d sent 24 files; the 12 emoji PNGs opened as previews and never reached Downloads,
+so the commit had 12 files and `manage.py check` passed. The card couldn't be drawn,
+and `whatsapp_templates --submit 2>/dev/null` stopped silently at year_end_card. Behind
+it sat a second bug: the button's link reused the name `base`, Meta's address, so the
+card would have been posted to the card site. Rules: send pictures and other binaries
+as attachments, and have the PowerShell count the files it expects before it commits;
+when a command's output ends early, run it once without 2>/dev/null; never reuse a
+variable name inside a loop that still needs it; test a management command end to end
+against a fake API, checking where it sends, not only what.

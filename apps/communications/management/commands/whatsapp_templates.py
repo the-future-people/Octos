@@ -169,9 +169,10 @@ class Command(BaseCommand):
             if media and media.get('url_button'):
                 label, path, sample = media['url_button']
                 from apps.storefront.services.year_card import host
-                base = f'https://{host()}{path}'
+                # Its own name: `base` is Meta's address, and the template goes there (14 Dec 2026).
+                link = f'https://{host()}{path}'
                 payload['components'].append({'type': 'BUTTONS', 'buttons': [
-                    {'type': 'URL', 'text': label, 'url': base + '{{1}}', 'example': [base + sample]}]})
+                    {'type': 'URL', 'text': label, 'url': link + '{{1}}', 'example': [link + sample]}]})
             sent = requests.post(base, headers=headers, json=payload, timeout=30)
             if sent.status_code in (200, 201):
                 self.stdout.write(f"{name:16} submitted: {sent.json().get('status', 'PENDING')}")

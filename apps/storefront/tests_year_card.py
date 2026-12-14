@@ -172,3 +172,49 @@ class CardButtonTests(TestCase):
         self.assertEqual(parts[-1], {'type': 'button', 'sub_type': 'url', 'index': '0',
                                      'parameters': [{'type': 'text', 'text': 'AB12CD34'}]})
         self.assertEqual(parts[0]['parameters'][0]['image'], {'id': 'MEDIA1'})
+
+
+class SubmitTheCardTests(TestCase):
+    """whatsapp_templates --submit sends year_end_card to Meta (14 Dec 2026): the button's
+    link once took the name of Meta's address, and the card went to the card site instead."""
+
+    @override_settings(WHATSAPP_ACCESS_TOKEN='t', WHATSAPP_BUSINESS_ACCOUNT_ID='waba', WHATSAPP_APP_ID='app')
+    def test_the_card_goes_to_meta_with_its_picture_and_button(self):
+        import json
+        import requests
+
+        class Reply:
+            def __init__(self, data):
+                self.status_code, self._data, self.text = 200, data, json.dumps(data)
+
+            def json(self):
+                return self._data
+
+        at_meta = ['order_ready', 'job_question', 'proforma_ready', 'general_followup', 'reconnect',
+                   'thank_you_order', 'owner_update', 'receipt_ready', 'invoice_due', 'account_statement']
+        listed = Reply({'data': [{'name': n, 'status': 'APPROVED'} for n in at_meta]})
+        posted = []
+
+        def post(url, **kwargs):
+            posted.append((url, kwargs.get('json')))
+            if url.endswith('/uploads'):
+                return Reply({'id': 'upload:1'})
+            if 'upload:' in url:
+                return Reply({'h': 'HANDLE'})
+            return Reply({'status': 'PENDING'})
+
+        with mock.patch.object(requests, 'get', return_value=listed), mock.patch.object(requests, 'post', post):
+            call_command('whatsapp_templates', '--submit', stdout=__import__('io').StringIO())
+
+        sent = [(url, body) for url, body in posted if body and body['name'] == 'year_end_card']
+        self.assertEqual(len(sent), 1)
+        url, body = sent[0]
+        self.assertTrue(url.endswith('/waba/message_templates'), url)
+        self.assertEqual(body['name'], 'year_end_card')
+        self.assertEqual(body['category'], 'MARKETING')
+        kinds = [c['type'] for c in body['components']]
+        self.assertEqual(kinds, ['HEADER', 'BODY', 'BUTTONS'])
+        self.assertEqual(body['components'][0]['example'], {'header_handle': ['HANDLE']})
+        button = body['components'][2]['buttons'][0]
+        self.assertEqual(button['type'], 'URL')
+        self.assertTrue(button['url'].endswith('/y/{{1}}'))
