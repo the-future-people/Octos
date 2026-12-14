@@ -114,12 +114,66 @@ def card_page(card) -> dict:
 
 
 def recipients():
-    """Everyone registered with a number worth texting."""
+    """
+    Everyone registered, with a number WhatsApp can take (11 Dec 2026).
+
+    Registered: a record someone filled in, at the counter, in the app or
+    through Octos. Left out are the light records Octos makes on its own
+    from a WhatsApp chat (just a number and a WhatsApp first name: no last
+    name, business, email or branch), and walk-ins. Numbers are read with
+    Octos's phone rule, so foreign customers are included.
+    """
+    from django.db.models import Q
+
+    from apps.core.phones import to_international
     from apps.customers.models import CustomerProfile
-    from apps.storefront.services.sms import _normalise
+    light = Q(last_name='', company_name='', email='', preferred_branch__isnull=True)
     seen = set()
-    for c in CustomerProfile.objects.filter(is_walkin=False).exclude(phone='').order_by('created_at'):
-        number = _normalise(c.phone)
+    for c in (CustomerProfile.objects.filter(is_walkin=False).exclude(phone__isnull=True).exclude(phone='')
+              .exclude(light).order_by('created_at')):
+        number = to_international(c.phone)
         if number and number not in seen:
             seen.add(number)
             yield c, number
+
+
+def light_records():
+    """How many records were left out as made from a chat alone (for the dry run)."""
+    from django.db.models import Q
+
+    from apps.customers.models import CustomerProfile
+    return (CustomerProfile.objects.filter(is_walkin=False, last_name='', company_name='', email='',
+                                           preferred_branch__isnull=True)
+            .exclude(phone__isnull=True).exclude(phone='').count())
+
+
+TEMPLATE = 'year_end_card'
+
+
+def whatsapp_params(card):
+    """The template's {1} and {2}: their first name (or 'there') and the year."""
+    return [card.first_name or 'there', str(card.year)]
+
+
+def send_whatsapp(card, number):
+    """
+    The card on WhatsApp: its picture, the words, and the button to the
+    moving card. Returns ('sent' | 'opted out' | 'no chat', detail).
+    Raises WhatsAppError when Meta refuses.
+    """
+    from django.utils import timezone
+
+    from apps.communications.services.whatsapp_outbound import chat_for_phone, send_template_to
+    from apps.storefront.models import YearCard
+    from apps.storefront.services.year_card_image import render
+
+    chat = chat_for_phone(number, card.first_name)
+    if chat is None:
+        return 'no chat', 'not a number WhatsApp can take, or marked spam'
+    if chat.marketing_opt_out:
+        return 'opted out', 'asked not to receive greetings'
+    send_template_to(chat, TEMPLATE, whatsapp_params(card), kind=text_kind(card.year),
+                     image=render(card), filename=f'Farhat-{card.year}-thank-you.png',
+                     url_suffixes=[card.code])
+    YearCard.objects.filter(pk=card.pk).update(sent_at=timezone.now())
+    return 'sent', ''

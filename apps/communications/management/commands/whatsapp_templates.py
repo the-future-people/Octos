@@ -58,6 +58,17 @@ def _sample_image():
     return out.getvalue(), 'image/png'
 
 
+def _sample_card():
+    """A sample year-end card for Meta's review (11 Dec 2026)."""
+    from types import SimpleNamespace
+
+    from apps.storefront.services.year_card_image import render
+    card = SimpleNamespace(code='AB12CD34', year=2026, kind='ORDERED', first_name='Ama',
+                           stats={'orders': 9, 'favourite': 'A4 Colour', 'first_month': 'March',
+                                  'biggest_month': 'November', 'biggest_count': 3})
+    return render(card), 'image/png'
+
+
 def _sample_pdf():
     """A sample statement PDF for Meta's review."""
     from decimal import Decimal
@@ -143,7 +154,8 @@ class Command(BaseCommand):
                 'components': [{'type': 'BODY', 'text': body, 'example': {'body_text': [example]}}],
             }
             if media:
-                content, mime = _sample_image() if media['header'] == 'IMAGE' else _sample_pdf()
+                content, mime = (_sample_card() if name == 'year_end_card'
+                                 else _sample_image() if media['header'] == 'IMAGE' else _sample_pdf())
                 try:
                     handle = _header_handle(content, mime, token, API_VERSION)
                 except CommandError as refused:
@@ -154,6 +166,12 @@ class Command(BaseCommand):
             if buttons:
                 payload['components'].append({'type': 'BUTTONS', 'buttons': [
                     {'type': 'QUICK_REPLY', 'text': b} for b in buttons]})
+            if media and media.get('url_button'):
+                label, path, sample = media['url_button']
+                from apps.storefront.services.year_card import host
+                base = f'https://{host()}{path}'
+                payload['components'].append({'type': 'BUTTONS', 'buttons': [
+                    {'type': 'URL', 'text': label, 'url': base + '{{1}}', 'example': [base + sample]}]})
             sent = requests.post(base, headers=headers, json=payload, timeout=30)
             if sent.status_code in (200, 201):
                 self.stdout.write(f"{name:16} submitted: {sent.json().get('status', 'PENDING')}")

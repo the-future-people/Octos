@@ -13,14 +13,8 @@ from rest_framework.test import APIClient
 from apps.customers.models import CustomerProfile
 from apps.jobs.models import Job, JobLineItem, Service
 from apps.organization.models import Branch
-from apps.storefront.models import TextMessage, YearCard
+from apps.storefront.models import YearCard
 from apps.storefront.services import year_card as yc
-
-
-def accepted(*a, **k):
-    r = mock.Mock(status_code=200, text='')
-    r.json.return_value = {'status': 'success', 'code': '2000', 'summary': {'_id': 'X', 'credit_used': 1}}
-    return r
 
 
 @override_settings(MNOTIFY_API_KEY='k', MNOTIFY_SENDER_ID='FarhatPrint', STOREFRONT_HOST='print-octos.vercel.app')
@@ -37,7 +31,8 @@ class YearCardTests(TestCase):
                                            is_active=True)
 
     def customer(self, phone, name='Ama'):
-        return CustomerProfile.objects.create(phone=phone, first_name=name)
+        # Registered: a last name as well (a WhatsApp-only record has none).
+        return CustomerProfile.objects.create(phone=phone, first_name=name, last_name='Mensah')
 
     def job(self, customer, when, service, status='PAID'):
         j = Job.objects.create(branch=self.branch, job_type='PRODUCTION', title='t', customer=customer, status=status)
@@ -90,15 +85,90 @@ class YearCardTests(TestCase):
         self.assertIsNotNone(card.opened_at)
         self.assertEqual(APIClient().get('/api/v1/storefront/y/NOPE1234/').status_code, 404)
 
-    @mock.patch('requests.post', side_effect=accepted)
-    def test_send_is_once_per_number_and_a_dry_run_sends_nothing(self, post):
+    def test_registered_customers_only_and_foreign_numbers_too(self):
+        ama = self.customer('0559000006')
+        kevin = CustomerProfile.objects.create(phone='+16517672006', first_name='Kevin', last_name='Doe')
+        chat_only = CustomerProfile.objects.create(phone='0559000008', first_name='Esi')   # made from a chat
+        walkin = CustomerProfile.objects.create(phone='0559000009', first_name='W', last_name='K', is_walkin=True)
+        who = {c.pk: n for c, n in yc.recipients()}
+        self.assertEqual(who.get(ama.pk), '+233559000006')
+        self.assertEqual(who.get(kevin.pk), '+16517672006')
+        self.assertNotIn(chat_only.pk, who)
+        self.assertNotIn(walkin.pk, who)
+
+    @mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+    def test_send_is_on_whatsapp_once_each_and_a_dry_run_sends_nothing(self, send):
         self.customer('0559000006')
         self.customer('0559000007', 'Kwame')
         call_command('year_end_cards', '--year', '2026')
-        self.assertEqual(post.call_count, 0)
+        self.assertEqual(send.call_count, 0)
         call_command('year_end_cards', '--year', '2026', '--send', '--pause', '0')
-        first = post.call_count
-        self.assertGreaterEqual(first, 2)
+        self.assertEqual(send.call_count, 2)
         call_command('year_end_cards', '--year', '2026', '--send', '--pause', '0')
-        self.assertEqual(post.call_count, first)
-        self.assertEqual(TextMessage.objects.filter(kind='yearcard-2026', accepted=True).count(), first)
+        self.assertEqual(send.call_count, 2)
+        chat, name, params = send.call_args.args[:3]
+        self.assertEqual(name, 'year_end_card')
+        self.assertEqual(params, ['Kwame', '2026'])
+        card = YearCard.objects.get(customer__first_name='Kwame')
+        self.assertEqual(send.call_args.kwargs['url_suffixes'], [card.code])
+        self.assertTrue(send.call_args.kwargs['image'].startswith(b'\x89PNG'))
+        self.assertIsNotNone(card.sent_at)
+
+    @mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+    def test_a_limit_sends_some_and_the_rest_next_time(self, send):
+        for n in range(3):
+            self.customer(f'055900002{n}', f'Kofi{n}')
+        call_command('year_end_cards', '--year', '2026', '--send', '--pause', '0', '--limit', '2')
+        self.assertEqual(send.call_count, 2)
+        call_command('year_end_cards', '--year', '2026', '--send', '--pause', '0')
+        self.assertEqual(send.call_count, 3)
+
+    @mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+    def test_someone_who_asked_not_to_hear_from_us_is_skipped(self, send):
+        from apps.communications.models import Conversation
+        self.customer('0559000030', 'Abena')
+        Conversation.objects.create(channel=Conversation.WHATSAPP, contact_phone='+233559000030',
+                                    marketing_opt_out=True)
+        call_command('year_end_cards', '--year', '2026', '--send', '--pause', '0')
+        self.assertEqual(send.call_count, 0)
+        self.assertIsNone(YearCard.objects.get(customer__first_name='Abena').sent_at)
+
+    @mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+    def test_a_test_card_is_not_marked_sent(self, send):
+        c = self.customer('0559000040')
+        self.job(c, datetime(2026, 2, 2), self.banner)
+        call_command('year_end_cards', '--year', '2026', '--test', '0556244194', '--as-customer', str(c.pk))
+        self.assertEqual(send.call_count, 1)
+        self.assertIsNone(YearCard.objects.get(customer=c).sent_at)
+
+
+class YearCardPictureTests(TestCase):
+
+    def test_both_cards_draw_with_and_without_a_name(self):
+        from types import SimpleNamespace as N
+        from apps.storefront.services.year_card_image import render
+        for card in (N(code='AB12CD34', year=2026, kind='ORDERED', first_name='Christabel',
+                       stats={'orders': 23, 'favourite': 'Business Cards', 'first_month': 'January',
+                              'biggest_month': 'September', 'biggest_count': 6}),
+                     N(code='AB12CD35', year=2026, kind='ORDERED', first_name='',
+                       stats={'orders': 1, 'favourite': '', 'first_month': 'June', 'biggest_month': '', 'biggest_count': 0}),
+                     N(code='AB12CD36', year=2026, kind='FAMILY', first_name='Kojo', stats={})):
+            with self.subTest(kind=card.kind, name=card.first_name):
+                png = render(card)
+                self.assertTrue(png.startswith(b'\x89PNG'))
+
+
+class CardButtonTests(TestCase):
+
+    @override_settings(WHATSAPP_ACCESS_TOKEN='t', WHATSAPP_PHONE_NUMBER_ID='1')
+    def test_the_view_your_card_button_carries_the_cards_code(self):
+        from apps.communications.services import whatsapp_client
+        with mock.patch.object(whatsapp_client, '_send', return_value='wamid.X') as sent, \
+                mock.patch.object(whatsapp_client, 'upload_media', return_value='MEDIA1'):
+            whatsapp_client.send_template('+233559000050', 'year_end_card', params=['Ama', '2026'],
+                                          header=('image', b'png', 'card.png', 'image/png'),
+                                          url_suffixes=['AB12CD34'])
+        parts = sent.call_args.args[1]['template']['components']
+        self.assertEqual(parts[-1], {'type': 'button', 'sub_type': 'url', 'index': '0',
+                                     'parameters': [{'type': 'text', 'text': 'AB12CD34'}]})
+        self.assertEqual(parts[0]['parameters'][0]['image'], {'id': 'MEDIA1'})

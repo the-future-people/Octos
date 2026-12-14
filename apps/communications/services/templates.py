@@ -33,7 +33,7 @@ START_TEMPLATES = {
                         'your business, and it was a pleasure working on it for you \U0001F64F'),
 }
 # Marketing, by WhatsApp's rules: never sent to a customer who asked not to be.
-MARKETING_TEMPLATES = {'reconnect'}
+MARKETING_TEMPLATES = {'reconnect', 'year_end_card'}
 
 MEDIA_TEMPLATES = {
     'receipt_ready': {
@@ -49,6 +49,16 @@ MEDIA_TEMPLATES = {
         'text': ('Hello {1}, here is your invoice from Farhat Printing Press for {2}, due by {3}. '
                  'Please pay at Farhat Westland by cash, MoMo or card, quoting {4}. Thank you.'),
         'example': ['Ama', 'GHS 450.00', 'Thursday 10 December', 'INV-WLB-2026-0042'],
+    },
+    # The year-end thank-you card (11 Dec 2026, WhatsApp only): the customer's
+    # card as the picture, and a button opening the moving card at /y/<code>
+    # (storefront/services/year_card.py). Marketing, by WhatsApp's rules.
+    'year_end_card': {
+        'header': 'IMAGE',
+        'text': ('Hi {1}, thank you for being with Farhat Printing Press in {2}! '
+                 'We made you a little thank-you card. Afehyia pa! \u2728'),
+        'example': ['Ama', '2026'],
+        'url_button': ('View your card', '/y/', 'AB12CD34'),
     },
     'account_statement': {
         'header': 'DOCUMENT',

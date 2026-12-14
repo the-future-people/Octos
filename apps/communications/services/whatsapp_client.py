@@ -51,11 +51,13 @@ def send_text(phone, body, reply_to=None):
     return _send(phone, message)
 
 
-def send_template(phone, name, language='en', params=(), header=None):
+def send_template(phone, name, language='en', params=(), header=None, url_suffixes=()):
     """
     An approved template, with its body's {{1}}, {{2}}… filled in order.
     header: a picture or document for a template that carries one (21 Nov
     2026), as ('image' | 'document', content, filename, mime): uploaded first.
+    url_suffixes: the end of each link button's address, in button order
+    (11 Dec 2026: the year-end card's "View your card" opens /y/<code>).
     """
     template = {'name': name, 'language': {'code': language}}
     components = []
@@ -70,6 +72,9 @@ def send_template(phone, name, language='en', params=(), header=None):
             'type': 'body',
             'parameters': [{'type': 'text', 'text': str(p)} for p in params],
         })
+    for index, suffix in enumerate(url_suffixes or ()):
+        components.append({'type': 'button', 'sub_type': 'url', 'index': str(index),
+                           'parameters': [{'type': 'text', 'text': str(suffix)}]})
     if components:
         template['components'] = components
     return _send(phone, {'type': 'template', 'template': template})

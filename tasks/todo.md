@@ -474,3 +474,14 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
 - Found, not changed: regulars.instruction asks `customer_for_chat(...) is not None`, a tuple, so always True
   (Octos never asks a regular for details) and it makes a record for every chat it looks at. Ask Khofi.
 - Review: communications/customers/finance/jobs 1548 tests, logo error only.
+
+# Year-end card on WhatsApp (11 Dec 2026)
+- Khofi: every registered customer, the card that fits each; WhatsApp only (SMS retired); no calendar emoji;
+  the thank-you card mentions sending files on WhatsApp.
+- [x] year_card_image.py: the card drawn as one picture in the page's design (Fraunces, DM Sans, Twemoji)
+- [x] year_end_card template (marketing): the picture, "Hi {1}, thank you for being with Farhat Printing Press
+      in {2}! ...", a View your card button to /y/<code>; whatsapp_templates --submit sends it with a sample
+- [x] recipients: registered only (light chat-made records left out), foreign numbers included, opt-outs skipped
+- [x] year_end_cards: dry run, --test (not marked sent), --send, --limit; stops on Meta's own limits; reruns skip sent
+- [x] print-octos card page: 🌱 and 🎉 for 📅, WhatsApp line
+- Review: storefront/communications/finance 1294 tests (logo error only); pictures checked by eye.

@@ -115,7 +115,8 @@ def send_text(conversation, body, sent_by=None, kind='', image=None, filename='c
     return message
 
 
-def send_template_to(conversation, name, params, kind, image=None, document=None, filename='file', sent_by=None):
+def send_template_to(conversation, name, params, kind, image=None, document=None, filename='file', sent_by=None,
+                     url_suffixes=()):
     """
     An approved template into this chat, now (21 Nov 2026): for a customer
     whose 24-hour window is shut, or who never wrote. A picture or document
@@ -134,7 +135,7 @@ def send_template_to(conversation, name, params, kind, image=None, document=None
     elif document is not None:
         header = ('document', document, filename, 'application/pdf')
     phone = conversation.contact_phone or conversation.contact_user_id
-    wamid = whatsapp_client.send_template(phone, name, params=params, header=header)
+    wamid = whatsapp_client.send_template(phone, name, params=params, header=header, url_suffixes=url_suffixes)
     content, mime, mtype = ((image, 'image/png', Message.IMAGE) if image is not None
                             else (document, 'application/pdf', Message.DOCUMENT) if document is not None
                             else (None, '', Message.TEXT))
