@@ -218,3 +218,83 @@ class SubmitTheCardTests(TestCase):
         button = body['components'][2]['buttons'][0]
         self.assertEqual(button['type'], 'URL')
         self.assertTrue(button['url'].endswith('/y/{{1}}'))
+
+
+@override_settings(STOREFRONT_HOST='print-octos.vercel.app', YEAR_CARD_DAILY=2)
+@mock.patch('apps.communications.services.owner_line.tell')
+@mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+class DailyBatchTests(TestCase):
+    """The cards go on their own each morning from 18 December, the day's limit at a time (14 Dec 2026)."""
+
+    def on(self, month, day, hour=10):
+        when = timezone.make_aware(datetime(2026, month, day, hour, 0))
+        return mock.patch('django.utils.timezone.now', return_value=when)
+
+    def people(self, n):
+        return [CustomerProfile.objects.create(phone=f'05590007{i:02d}', first_name=f'Ama{i}', last_name='Mensah')
+                for i in range(n)]
+
+    def test_nothing_before_the_18th_or_after_december(self, send, tell):
+        self.people(1)
+        for month, day in ((12, 17), (1, 2), (11, 30)):
+            with self.on(month, day):
+                self.assertIsNone(yc.todays_batch())
+        self.assertEqual(send.call_count, 0)
+        self.assertEqual(YearCard.objects.count(), 0)
+
+    def test_the_days_limit_then_the_rest_the_next_morning(self, send, tell):
+        self.people(3)
+        with self.on(12, 18):
+            first = yc.todays_batch()
+        self.assertEqual((first['sent'], first['left']), (2, 1))
+        self.assertIn('1 still to go', tell.call_args.args[1])
+        self.assertEqual(tell.call_args.kwargs['key'], 'year-cards:2026-12-18')
+        with self.on(12, 18, hour=15):
+            self.assertIsNone(yc.todays_batch())          # the day's 2 are used up
+        with self.on(12, 19):
+            second = yc.todays_batch()
+        self.assertEqual((second['sent'], second['left']), (1, 0))
+        self.assertIn('Everyone registered now has their card', tell.call_args.args[1])
+        with self.on(12, 20):
+            third = yc.todays_batch()
+        self.assertEqual(third['sent'], 0)
+        self.assertEqual(send.call_count, 3)
+        self.assertEqual(tell.call_count, 2)               # nothing to say once everyone has one
+
+    def test_a_card_sent_by_hand_that_day_counts_toward_the_limit(self, send, tell):
+        self.people(3)
+        with self.on(12, 18, hour=9):
+            call_command('year_end_cards', '--year', '2026', '--send', '--limit', '1', '--pause', '0')
+        with self.on(12, 18):
+            counts = yc.todays_batch()
+        self.assertEqual(counts['sent'], 1)
+        self.assertEqual(send.call_count, 2)
+
+    def test_opted_out_customers_do_not_use_up_a_place(self, send, tell):
+        from apps.communications.models import Conversation
+        first, second, _ = self.people(3)
+        Conversation.objects.create(channel=Conversation.WHATSAPP, contact_phone='+233559000700',
+                                    marketing_opt_out=True)
+        with self.on(12, 18):
+            counts = yc.todays_batch()
+        self.assertEqual((counts['sent'], counts['opted out']), (2, 1))
+        self.assertIn('1 opted out', tell.call_args.args[1])
+
+    def test_meta_stopping_us_ends_the_morning_and_says_so(self, send, tell):
+        from apps.communications.services.whatsapp_client import WhatsAppError
+        self.people(3)
+        send.side_effect = WhatsAppError('132001', 'Template name does not exist in the translation')
+        with self.on(12, 18):
+            counts = yc.todays_batch()
+        self.assertEqual(send.call_count, 1)
+        self.assertTrue(counts['stopped'].startswith('132001'))
+        self.assertEqual(counts['left'], 3)
+        self.assertIn('WhatsApp stopped us', tell.call_args.args[1])
+
+    def test_the_schedule_runs_each_morning_18_to_31_december(self, send, tell):
+        from django.conf import settings
+        entry = settings.CELERY_BEAT_SCHEDULE['year-end-cards']
+        self.assertEqual(entry['task'], 'apps.storefront.tasks.send_year_end_cards')
+        s = entry['schedule']
+        self.assertEqual((s.hour, s.minute, s.month_of_year), ({10}, {0}, {12}))
+        self.assertEqual(s.day_of_month, set(range(18, 32)))

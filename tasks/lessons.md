@@ -1263,3 +1263,8 @@ as attachments, and have the PowerShell count the files it expects before it com
 when a command's output ends early, run it once without 2>/dev/null; never reuse a
 variable name inside a loop that still needs it; test a management command end to end
 against a fake API, checking where it sends, not only what.
+
+## Khofi's computer can't run the tests (14 Dec 2026)
+I gated be22e's commit on `manage.py test`; his settings point at the Docker host `db`,
+so the tests couldn't start and the commit didn't happen. Rule: his PowerShell gates on
+`manage.py check` (backend) and `npm run build` (web); tests run here before delivery.

@@ -7,6 +7,10 @@ WhatsApp only; the SMS link card is retired).
   python manage.py year_end_cards --send                 everyone registered, once each
   python manage.py year_end_cards --send --limit 200     at most 200 this run (WhatsApp's daily limit)
 
+On its own (14 Dec 2026): every morning at 10:00 from 18 to 31 December,
+YEAR_CARD_DAILY (250) a day until everyone has theirs; the owner hears how
+each morning went on his line. A card sent by hand counts toward the day's 250.
+
 Each card goes as the approved year_end_card message: the customer's card
 as the picture, "Hi Ama, thank you for being with Farhat Printing Press in
 2026!..." and a "View your card" button to the moving card. Meta must have
@@ -15,8 +19,6 @@ approved it first (python manage.py whatsapp_templates).
 Safe to run again: a card already sent is skipped, so a send that stops
 halfway, or that WhatsApp's daily limit cut short, carries on from there.
 """
-
-import time
 
 from django.core.management.base import BaseCommand
 from django.utils import timezone
@@ -65,8 +67,7 @@ class Command(BaseCommand):
             return
 
         people = list(yc.recipients())
-        sent_ids = set(YearCard.objects.filter(year=year, sent_at__isnull=False).values_list('customer_id', flat=True))
-        todo = [(c, n) for c, n in people if c.pk not in sent_ids]
+        todo = yc.still_to_send(year)
 
         if not opts['send']:
             ordered = sum(1 for c, _ in todo if yc.year_of(c, year))
@@ -75,34 +76,18 @@ class Command(BaseCommand):
                 f'{len(todo)} to send.\n'
                 f'  {ordered} get their year, {len(todo) - ordered} get the thank-you card.\n'
                 f'  Left out: {yc.light_records()} records Octos made from WhatsApp chats alone (not registered).\n'
-                f'  On WhatsApp as the approved year_end_card message. Nothing was sent.\n'
+                f'  Sent today so far: {yc.sent_today(year)} of {yc.daily_limit()}. Nothing was sent.\n'
+                f'  On its own: each morning at 10:00 from 18 December, {yc.daily_limit()} a day, until everyone has one.\n'
                 f'  Test first:  python manage.py year_end_cards --test YOUR_PHONE\n'
-                f'  Then send:   python manage.py year_end_cards --send')
+                f'  By hand:     python manage.py year_end_cards --send --limit 250')
             return
 
-        if opts['limit']:
-            todo = todo[:opts['limit']]
-        counts = {'sent': 0, 'opted out': 0, 'no chat': 0, 'refused': 0}
-        stop = None
-        for customer, number in todo:
-            card = yc.card_for(customer, year)
-            try:
-                result, _ = yc.send_whatsapp(card, number)
-            except WhatsAppError as refused:
-                result = 'refused'
-                self.stdout.write(f'  not sent to customer {customer.pk}: {refused.code} {refused.message[:90]}')
-                # Meta's own limits: stop rather than burn through the list.
-                if refused.code in ('131048', '130429', '132001', '132015', '132016'):
-                    stop = f'{refused.code}: {refused.message}'
-            counts[result] += 1
-            if stop:
-                break
-            time.sleep(opts['pause'])
+        counts = yc.send_batch(year, limit=opts['limit'], pause=opts['pause'], say=self.stdout.write)
         self.stdout.write(f"Sent {counts['sent']}, refused {counts['refused']}, opted out {counts['opted out']}, "
-                          f"no WhatsApp number {counts['no chat']}. Already sent before: {len(people) - len(todo)}.")
-        if stop:
-            self.stdout.write(f'Stopped early: {stop}\nRun --send again later (tomorrow if it was the daily limit); '
-                              'those already sent are skipped.')
+                          f"no WhatsApp number {counts['no chat']}. Still to go: {counts['left']}.")
+        if counts['stopped']:
+            self.stdout.write(f"Stopped early: {counts['stopped']}\nRun --send again later (tomorrow if it was the "
+                              'daily limit); those already sent are skipped.')
 
 
 class _Sample:

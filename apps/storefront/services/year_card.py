@@ -177,3 +177,100 @@ def send_whatsapp(card, number):
                      url_suffixes=[card.code])
     YearCard.objects.filter(pk=card.pk).update(sent_at=timezone.now())
     return 'sent', ''
+
+
+# ── Sending in daily batches (14 Dec 2026) ─────────────────────────────────
+# From 18 December the cards go out on their own each morning, as many as
+# WhatsApp lets the business start in a day (250 until Meta raises the
+# limit; YEAR_CARD_DAILY on Railway), until everyone has one. A card sent
+# by hand that day counts toward the same 250.
+
+STOPPING = ('131048', '130429', '132001', '132015', '132016')   # Meta's own limits, or the message not approved
+
+
+def daily_limit():
+    return int(getattr(settings, 'YEAR_CARD_DAILY', 250))
+
+
+def sent_today(year):
+    from django.utils import timezone
+
+    from apps.storefront.models import YearCard
+    return YearCard.objects.filter(year=year, sent_at__date=timezone.localdate()).count()
+
+
+def still_to_send(year):
+    """Everyone registered whose card hasn't gone yet, as (customer, number)."""
+    from apps.storefront.models import YearCard
+    sent = set(YearCard.objects.filter(year=year, sent_at__isnull=False).values_list('customer_id', flat=True))
+    return [(c, n) for c, n in recipients() if c.pk not in sent]
+
+
+def send_batch(year, limit=0, pause=0.5, say=None):
+    """
+    Send cards to those still waiting: at most `limit` tries at WhatsApp
+    (0 = no limit). Opted-out customers and numbers WhatsApp can't take
+    don't use up a place, as WhatsApp never hears of them. Stops at Meta's
+    own limits. Returns {'sent', 'refused', 'opted out', 'no chat', 'left',
+    'stopped'}.
+    """
+    import time
+
+    from apps.communications.services.whatsapp_client import WhatsAppError
+
+    counts = {'sent': 0, 'refused': 0, 'opted out': 0, 'no chat': 0, 'stopped': ''}
+    for customer, number in still_to_send(year):
+        if limit and counts['sent'] + counts['refused'] >= limit:
+            break
+        card = card_for(customer, year)
+        try:
+            result, _ = send_whatsapp(card, number)
+        except WhatsAppError as refused:
+            result = 'refused'
+            if say:
+                say(f'  not sent to customer {customer.pk}: {refused.code} {refused.message[:90]}')
+            if refused.code in STOPPING:
+                counts['stopped'] = f'{refused.code}: {refused.message}'
+        counts[result] += 1
+        if counts['stopped']:
+            break
+        if result in ('sent', 'refused'):
+            time.sleep(pause)
+    counts['left'] = len(still_to_send(year))
+    return counts
+
+
+def todays_batch(today=None):
+    """
+    The morning's send, 18 to 31 December (the schedule's own dates; checked
+    here too, so a January run can never make next year's cards early). Tells
+    the owner on his line how it went. Returns the counts, or None.
+    """
+    from django.utils import timezone
+
+    from apps.communications.models import OwnerMessage
+    from apps.communications.services import owner_line
+
+    today = today or timezone.localdate()
+    if today.month != 12 or today.day < 18:
+        return None
+    year = today.year
+    room = daily_limit() - sent_today(year)
+    if room <= 0:
+        return None
+    counts = send_batch(year, limit=room)
+    if not any(counts[k] for k in ('sent', 'refused', 'opted out', 'no chat')) and not counts['stopped']:
+        return counts          # everyone already has theirs: nothing to say
+    if counts['stopped']:
+        body = (f"Year-end cards: sent {counts['sent']} this morning, then WhatsApp stopped us "
+                f"({counts['stopped'][:120]}). {counts['left']} still to go; Octos tries again tomorrow morning.")
+    elif counts['left']:
+        body = (f"Year-end cards: sent {counts['sent']} this morning. {counts['left']} still to go; "
+                f"the next {daily_limit()} go tomorrow morning.")
+    else:
+        body = f"Year-end cards: sent {counts['sent']} this morning. Everyone registered now has their card."
+    extra = [f"{counts[k]} {k}" for k in ('refused', 'opted out', 'no chat') if counts[k]]
+    if extra:
+        body += f" ({', '.join(extra)}.)"
+    owner_line.tell(OwnerMessage.ANSWER, body, key=f'year-cards:{today.isoformat()}')
+    return counts

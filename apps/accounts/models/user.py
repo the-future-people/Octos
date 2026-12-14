@@ -107,6 +107,13 @@ class CustomUser(AbstractBaseUser, AuditModel):
             'is_staff/is_superuser which are Django admin flags.'
         ),
     )
+    # One person at a time may be let make the investor statement without
+    # being the owner (14 Dec 2026: Khofi, on his Branch Manager account in the
+    # desktop app). Only the statement: nothing else the owner may do.
+    can_make_statement = models.BooleanField(
+        default=False,
+        help_text='May make the investor statement for their own branch, without being the owner.',
+    )
 
     # ── Download PIN ─────────────────────────────────────────
     # Stored as a hashed 4-digit PIN — never plain text

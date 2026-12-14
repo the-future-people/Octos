@@ -574,7 +574,17 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.spine.tasks.close_quiet_visits',
         'schedule': crontab(minute='*/10'),
     },
+    # The year-end thank-you cards (14 Dec 2026): each morning from 18 December,
+    # the day's WhatsApp limit at a time, until everyone registered has one
+    # (storefront/services/year_card.py). Stops on its own on the 31st.
+    'year-end-cards': {
+        'task': 'apps.storefront.tasks.send_year_end_cards',
+        'schedule': crontab(hour=10, minute=0, day_of_month='18-31', month_of_year='12'),
+    },
 }
+# How many year-end cards may go in a day: WhatsApp's limit on conversations
+# the business starts (250 until Meta raises it).
+YEAR_CARD_DAILY = int(os.environ.get('YEAR_CARD_DAILY', '250'))
 
 # CORS
 CORS_ALLOWED_ORIGINS = [

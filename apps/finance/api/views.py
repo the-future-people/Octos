@@ -3241,8 +3241,9 @@ class BranchStatementView(APIView):
     Generates an investor/bank-presentable PDF statement for the
     requesting user's branch over the given date range.
 
-    Access gated: only staff/superuser for now (i.e. Khofi as
-    CEO-acting-as-BM). Future: per-BM request/approval flow.
+    Access gated: the business owner, or an account with can_make_statement
+    (14 Dec 2026: Khofi's own Branch Manager account). The owner may add
+    &branch=<id> for any branch; anyone else gets their own branch.
     Deliberately NOT self-serve for regular BMs — see project notes.
     """
     permission_classes = [IsAuthenticated]
@@ -3253,13 +3254,22 @@ class BranchStatementView(APIView):
         from apps.finance.pdf.branch_statement_pdf import build_branch_statement_pdf
         from django.http import HttpResponse
 
-        if not request.user.is_business_owner:
+        user = request.user
+        if not (user.is_business_owner or user.can_make_statement):
             return Response(
                 {'detail': 'You do not have permission to generate branch statements.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        branch = getattr(request.user, 'branch', None)
+        # The owner may name any branch (the Eye, 14 Dec 2026); anyone else
+        # let make it gets their own branch only.
+        branch = getattr(user, 'branch', None)
+        asked = request.query_params.get('branch')
+        if asked and user.is_business_owner:
+            from apps.organization.models import Branch
+            branch = Branch.objects.filter(pk=asked).first() if str(asked).isdigit() else None
+            if not branch:
+                return Response({'detail': 'No such branch.'}, status=status.HTTP_404_NOT_FOUND)
         if not branch:
             return Response({'detail': 'No branch assigned.'}, status=status.HTTP_400_BAD_REQUEST)
 

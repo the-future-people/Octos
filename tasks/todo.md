@@ -485,3 +485,14 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
 - [x] year_end_cards: dry run, --test (not marked sent), --send, --limit; stops on Meta's own limits; reruns skip sent
 - [x] print-octos card page: 🌱 and 🎉 for 📅, WhatsApp line
 - Review: storefront/communications/finance 1294 tests (logo error only); pictures checked by eye.
+
+## 14 Dec 2026 — be22f / ow21t: the statement where Khofi works, and the cards on their own
+- [x] can_make_statement on an account: the investor statement for its own branch, nothing else of the owner's.
+      Khofi's Branch Manager account in the desktop app gets the Reports & Filing tab. Turned on by hand on Railway.
+- [x] /me sends can_make_statement; can_generate_branch_statement stays the owner's mark (login sends it to the Eye).
+- [x] branch-statement: the owner may add &branch=<id>; anyone else gets their own branch.
+- [x] The Eye's Money lens: an Investor Statement pane for the branch in view, or the owner's own branch.
+- [x] Year-end cards on their own: 10:00 each morning, 18-31 December, YEAR_CARD_DAILY (250) a day,
+      cards sent by hand that day counted; opted-out and no-WhatsApp don't use a place; Meta's stops end the
+      morning; the owner hears how each morning went. send_batch shared by the command and the task.
+- [x] Tests: tests_statement_access (4), DailyBatchTests (6). Browser: BM tab download, Eye desktop and phone.

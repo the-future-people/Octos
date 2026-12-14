@@ -49,6 +49,7 @@ class UserSerializer(serializers.ModelSerializer):
     full_name     = serializers.SerializerMethodField()
     role_name     = serializers.SerializerMethodField()
     can_generate_branch_statement = serializers.SerializerMethodField()
+    can_make_statement = serializers.SerializerMethodField()
 
     class Meta:
         model  = CustomUser
@@ -60,6 +61,7 @@ class UserSerializer(serializers.ModelSerializer):
             'phone', 'employee_id', 'is_active', 'created_at',
             'download_pin_set',
             'can_generate_branch_statement',
+            'can_make_statement',
         ]
 
     def get_role_name(self, obj):
@@ -75,6 +77,11 @@ class UserSerializer(serializers.ModelSerializer):
         Future: per-BM request/approval flow replaces this hardcoded check.
         """
         return bool(obj.is_business_owner)
+
+    def get_can_make_statement(self, obj):
+        # can_generate_branch_statement stays the owner's mark (the web sends
+        # the owner to the Eye by it); this one is only the statement.
+        return bool(obj.is_business_owner or obj.can_make_statement)
 
 
 class UserCreateSerializer(serializers.ModelSerializer):

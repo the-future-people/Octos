@@ -183,3 +183,15 @@ def send_greeting(phone, name=''):
     """The welcome for a new app account. Once per number, ever."""
     from apps.storefront.services.welcome import greet
     greet(phone, name)
+
+@shared_task
+def send_year_end_cards():
+    """
+    Each morning from 18 to 31 December: the day's year-end cards on WhatsApp,
+    up to the day's limit, until everyone registered has theirs (14 Dec 2026).
+    """
+    from apps.storefront.services.year_card import todays_batch
+    counts = todays_batch()
+    if counts:
+        logger.info('Year-end cards: %s', counts)
+    return counts
