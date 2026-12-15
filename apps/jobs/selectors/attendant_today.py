@@ -8,7 +8,8 @@ The attendant's Today screen (16 Nov 2026), in one call polled every 30 seconds.
             Octos handed to a person, their own drafts to finish
   team      the branch's jobs today against a usual day here (the average of
             its last seven days with jobs), their share, the busiest hour
-  jobs      their jobs today, newest first
+  jobs      their jobs today, newest first, each with its stage, quantity
+            and where it came from; me.stages counts them (15 Dec 2026)
   shift     opening, recording closing and sign-off, from the shift engine
   scans     customers who scanned the counter QR in the last 10 minutes
 
@@ -24,7 +25,7 @@ NOT_PAID = ('DRAFT', 'PENDING_PAYMENT', 'CANCELLED', 'VOIDED', 'INTAKE_HELD', 'A
 NOT_COUNTED = ('DRAFT', 'CANCELLED', 'VOIDED')
 SCAN_MINUTES = 10
 USUAL_DAYS = 7
-RECENT_JOBS = 6
+RECENT_JOBS = 80        # the whole day: the screen filters them by stage (15 Dec 2026)
 STREAK_LOOKBACK = 60
 
 
@@ -56,6 +57,9 @@ def _me(user, branch, now, day_start):
             .exclude(status__in=NOT_COUNTED))
     total = mine.count()
     paid = mine.exclude(status__in=NOT_PAID).count()
+    stages = dict.fromkeys(STAGES, 0)
+    for job in mine.only('status', 'job_type', 'work_state', 'handover_state'):
+        stages[stage(job)] += 1
     value = sum(float(j or 0) for j in mine.values_list('estimated_cost', flat=True))
     from apps.accounts.profiles import photo_url
     return {
@@ -65,6 +69,7 @@ def _me(user, branch, now, day_start):
         'target': personal.get('daily_target') or 10,
         'value': round(value, 2),
         'paid': paid,
+        'stages': stages,
         'per_hour': personal.get('jobs_per_hour'),
         'best': personal.get('personal_best'),
         'best_date': personal.get('personal_best_date'),
@@ -189,13 +194,68 @@ def _jobs(user, branch, day_start):
     from apps.jobs.models import Job
 
     rows = (Job.objects.filter(branch=branch, intake_by=user, created_at__gte=day_start)
-            .exclude(status__in=NOT_COUNTED).select_related('customer')
+            .exclude(status__in=NOT_COUNTED).select_related('customer', 'online_order')
             .prefetch_related('line_items__service').order_by('-created_at')[:RECENT_JOBS])
     return [{**_summary(job),
              'at': job.created_at.isoformat(),
              'amount': str(job.estimated_cost or 0),
-             'paid': job.status not in NOT_PAID}
+             'paid': job.status not in NOT_PAID,
+             'stage': stage(job),
+             'title': job.title,
+             'service': _service(job),
+             'quantity': _quantity(job),
+             'source': _short_source(job)}
             for job in rows]
+
+
+# Where a job is, as the counter sees it (15 Dec 2026):
+#   to_pay        recorded, the money not in yet
+#   in_progress   paid, being done
+#   ready         done, waiting for the customer
+#   done          handed over, or an instant job finished at the counter
+TO_PAY = ('PENDING_PAYMENT', 'READY_FOR_PAYMENT', 'AWAITING_ARRIVAL', 'INTAKE_HELD')
+STAGES = ('to_pay', 'in_progress', 'ready', 'done')
+
+
+def stage(job):
+    from apps.jobs.models import Job
+
+    if job.handover_state == Job.Handover.HANDED_OVER:
+        return 'done'
+    if job.status in TO_PAY:
+        return 'to_pay'
+    if job.status == Job.COMPLETE and job.job_type == Job.INSTANT:
+        return 'done'
+    if job.status in (Job.READY, Job.COMPLETE) or job.work_state == Job.Work.DONE:
+        return 'ready'
+    return 'in_progress'
+
+
+def _service(job):
+    lines = list(job.line_items.all())
+    if not lines:
+        return job.title
+    first = lines[0]
+    name = first.service.name if first.service_id else job.title
+    return f'{name} +{len(lines) - 1} more' if len(lines) > 1 else name
+
+
+def _quantity(job):
+    lines = list(job.line_items.all())
+    return lines[0].quantity if lines else None
+
+
+def _short_source(job):
+    """Where it came from, in a word or two."""
+    if job.counter_code:
+        return 'WhatsApp'
+    try:
+        order = job.online_order
+    except Exception:
+        order = None
+    if order is not None:
+        return 'WhatsApp' if 'Taken by Octos on WhatsApp' in (order.notes or '') else 'Print Octos'
+    return job.get_intake_channel_display()
 
 
 def _summary(job):

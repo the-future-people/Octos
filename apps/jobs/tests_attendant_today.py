@@ -40,8 +40,8 @@ class Base(TestCase):
         u.save()
         return u
 
-    def job(self, by=None, status=Job.PAID, cost='20.00', days_ago=0, **extra):
-        job = Job.objects.create(branch=self.branch, job_type=Job.INSTANT, title='Photocopy', status=status,
+    def job(self, by=None, status=Job.PAID, cost='20.00', days_ago=0, job_type=Job.INSTANT, **extra):
+        job = Job.objects.create(branch=self.branch, job_type=job_type, title='Photocopy', status=status,
                                  estimated_cost=Decimal(cost), intake_by=by, **extra)
         if days_ago:
             Job.objects.filter(pk=job.pk).update(created_at=timezone.now() - timedelta(days=days_ago))
@@ -127,6 +127,34 @@ class TeamAndJobsTests(Base):
         jobs = self.today()['jobs']
         self.assertEqual([(j['id'], j['paid']) for j in jobs], [(second.pk, True), (first.pk, False)])
         self.assertEqual(jobs[0]['who'], 'Walk-in')
+
+
+class StageTests(Base):
+    """Each of today's jobs says where it is, and me.stages counts them (15 Dec 2026)."""
+
+    def test_each_job_at_its_stage_and_the_counts(self):
+        to_pay = self.job(self.kofi, status=Job.PENDING_PAYMENT)
+        doing = self.job(self.kofi, status=Job.PAID)
+        ready = self.job(self.kofi, status=Job.READY, job_type=Job.PRODUCTION)
+        finished = self.job(self.kofi, status=Job.COMPLETE)
+        collected = self.job(self.kofi, status=Job.READY, handover_state=Job.Handover.HANDED_OVER)
+        data = self.today()
+        stages = {j['id']: j['stage'] for j in data['jobs']}
+        self.assertEqual(stages, {to_pay.pk: 'to_pay', doing.pk: 'in_progress', ready.pk: 'ready',
+                                  finished.pk: 'done', collected.pk: 'done'})
+        self.assertEqual(data['me']['stages'], {'to_pay': 1, 'in_progress': 1, 'ready': 1, 'done': 2})
+
+    def test_the_whole_day_with_where_each_came_from(self):
+        for _ in range(9):
+            self.job(self.kofi)
+        whatsapp = self.job(self.kofi, intake_channel=Job.WHATSAPP)
+        jobs = self.today()['jobs']
+        self.assertEqual(len(jobs), 10)
+        by_id = {j['id']: j for j in jobs}
+        self.assertEqual(by_id[whatsapp.pk]['source'], 'WhatsApp')
+        self.assertEqual(jobs[-1]['source'], 'Walk-in')
+        self.assertEqual(jobs[0]['service'], 'Photocopy')
+        self.assertIsNone(jobs[0]['quantity'])
 
 
 class ScansTests(Base):

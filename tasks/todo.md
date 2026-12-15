@@ -496,3 +496,19 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
       cards sent by hand that day counted; opted-out and no-WhatsApp don't use a place; Meta's stops end the
       morning; the owner hears how each morning went. send_batch shared by the command and the task.
 - [x] Tests: tests_statement_access (4), DailyBatchTests (6). Browser: BM tab download, Eye desktop and phone.
+
+## 15 Dec 2026 — be22g / ow21u: the attendant's Today, in the newer design
+- [x] Today rebuilt from Khofi's design: greeting (streak), four tiles (jobs today against her usual,
+      waiting to pay, in progress, ready or done), scan-ins, Incoming (front-desk orders nobody has taken,
+      Take it → Work), My jobs today with stage filters and search, New job (locks at recording close),
+      My shift (opened / new jobs until / sign off by, countdown), Needs you, quick actions
+      (Register customer, Hand over a job, Check a price in a window, Price list). Confetti kept.
+- [x] Sign-off left where it was: the banner above every page and the rail under the top bar.
+- [x] Menu: bigger rows, a soft red tile for the open page, no section headings; Pickup is Handover.
+- [x] Attendant portal 90rem wide (top bar, info strip, body); the desktop app's logo lines up with it.
+- [x] Top bar pill: "Sign off by" once the shift has ended; rail track grey on the white bar.
+- [x] attendant/today: every job today (up to 80) with stage, title, service, quantity, source; me.stages.
+- [x] Tests: StageTests (2); apps.jobs 542 OK. Browser: day, evening (clock at 19:52), phone, dark, Take it.
+- Dropped from Today (still in the portal): the target ring (now inside Jobs today), Team today,
+  the price-check card (now a quick action). Scan / Passport photo quick actions need New job to
+  open with a service chosen: not built.
