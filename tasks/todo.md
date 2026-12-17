@@ -512,3 +512,16 @@ Audit list given to Khofi (17 suspects, critical first). This delivery:
 - Dropped from Today (still in the portal): the target ring (now inside Jobs today), Team today,
   the price-check card (now a quick action). Scan / Passport photo quick actions need New job to
   open with a service chosen: not built.
+
+## 17 Dec 2026 — be22h: the year-end card as their own video
+- [x] year_card_video.render(card): the card told as a ~10s story (red opening with their name, the curtain
+      lifts, the medal drops, tiles pop and count, biggest month, Afehyia pa! with confetti, the finished card).
+      Pillow frames with the card picture's own pieces, ffmpeg (already in the Dockerfile) → 720x1280 H.264, ~0.6 MB.
+- [x] year_end_card_video: MARKETING, VIDEO header, "…We made you a little thank-you video. Press play ▶️
+      Afehyia pa! ✨", the same View your card button. whatsapp_templates --submit uploads a sample video.
+- [x] send_template_to(video=…); send_whatsapp makes the video just before it goes; if it can't, the picture
+      message goes instead. YEAR_CARD_FORMAT=picture switches back to the picture for everyone.
+- [x] The morning in chunks of 25 (each video takes seconds): the task runs again for the next chunk, never two
+      at once (cache lock); the owner hears once, at the end, with the whole morning's numbers.
+- [x] Tests: VideoCardTests (4), ChunkedMorningTests (2), the video submission; storefront + communications 1159 OK.
+- [ ] Khofi: YEAR_CARD_DAILY=0 until Meta approves year_end_card_video; then --test to his phone; then back to 250.

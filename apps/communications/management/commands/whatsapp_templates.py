@@ -69,6 +69,17 @@ def _sample_card():
     return render(card), 'image/png'
 
 
+def _sample_card_video():
+    """The same sample card as a short video (17 Dec 2026)."""
+    from types import SimpleNamespace
+
+    from apps.storefront.services.year_card_video import render
+    card = SimpleNamespace(code='AB12CD34', year=2026, kind='ORDERED', first_name='Ama',
+                           stats={'orders': 9, 'favourite': 'A4 Colour', 'first_month': 'March',
+                                  'biggest_month': 'November', 'biggest_count': 3})
+    return render(card), 'video/mp4'
+
+
 def _sample_pdf():
     """A sample statement PDF for Meta's review."""
     from decimal import Decimal
@@ -155,6 +166,7 @@ class Command(BaseCommand):
             }
             if media:
                 content, mime = (_sample_card() if name == 'year_end_card'
+                                 else _sample_card_video() if name == 'year_end_card_video'
                                  else _sample_image() if media['header'] == 'IMAGE' else _sample_pdf())
                 try:
                     handle = _header_handle(content, mime, token, API_VERSION)

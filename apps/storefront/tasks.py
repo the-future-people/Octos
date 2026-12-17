@@ -189,9 +189,21 @@ def send_year_end_cards():
     """
     Each morning from 18 to 31 December: the day's year-end cards on WhatsApp,
     up to the day's limit, until everyone registered has theirs (14 Dec 2026).
+
+    In chunks (17 Dec 2026): each card is now a video made just before it
+    goes, so a run sends CHUNK and runs again for the next, never two at once.
     """
-    from apps.storefront.services.year_card import todays_batch
-    counts = todays_batch()
+    from django.core.cache import cache
+
+    from apps.storefront.services.year_card import CHUNK, todays_batch
+    if not cache.add('year-cards-running', 1, 30 * 60):
+        return None
+    try:
+        counts = todays_batch(chunk=CHUNK)
+    finally:
+        cache.delete('year-cards-running')
     if counts:
         logger.info('Year-end cards: %s', counts)
+        if counts.get('more'):
+            send_year_end_cards.apply_async(countdown=2)
     return counts

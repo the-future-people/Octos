@@ -585,6 +585,8 @@ CELERY_BEAT_SCHEDULE = {
 # How many year-end cards may go in a day: WhatsApp's limit on conversations
 # the business starts (250 until Meta raises it).
 YEAR_CARD_DAILY = int(os.environ.get('YEAR_CARD_DAILY', '250'))
+# The card as their own short video (17 Dec 2026), or 'picture' for the still one.
+YEAR_CARD_FORMAT = os.environ.get('YEAR_CARD_FORMAT', 'video')
 
 # CORS
 CORS_ALLOWED_ORIGINS = [

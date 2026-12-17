@@ -116,7 +116,7 @@ def send_text(conversation, body, sent_by=None, kind='', image=None, filename='c
 
 
 def send_template_to(conversation, name, params, kind, image=None, document=None, filename='file', sent_by=None,
-                     url_suffixes=()):
+                     url_suffixes=(), video=None):
     """
     An approved template into this chat, now (21 Nov 2026): for a customer
     whose 24-hour window is shut, or who never wrote. A picture or document
@@ -130,13 +130,16 @@ def send_template_to(conversation, name, params, kind, image=None, document=None
     if text is None:
         raise ValueError(f'{name} is not one of our approved messages')
     header = None
-    if image is not None:
+    if video is not None:                       # the year-end card as a video (17 Dec 2026)
+        header = ('video', video, filename, 'video/mp4')
+    elif image is not None:
         header = ('image', image, filename, 'image/png')
     elif document is not None:
         header = ('document', document, filename, 'application/pdf')
     phone = conversation.contact_phone or conversation.contact_user_id
     wamid = whatsapp_client.send_template(phone, name, params=params, header=header, url_suffixes=url_suffixes)
-    content, mime, mtype = ((image, 'image/png', Message.IMAGE) if image is not None
+    content, mime, mtype = ((video, 'video/mp4', Message.VIDEO) if video is not None
+                            else (image, 'image/png', Message.IMAGE) if image is not None
                             else (document, 'application/pdf', Message.DOCUMENT) if document is not None
                             else (None, '', Message.TEXT))
     message = Message(conversation=conversation, direction=Message.OUTBOUND, channel=conversation.channel,

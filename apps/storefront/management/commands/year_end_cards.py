@@ -60,7 +60,7 @@ class Command(BaseCommand):
                 result, detail = yc.send_whatsapp(_Sample(card), number)
             except WhatsAppError as refused:
                 result, detail = 'refused', f'{refused.code}: {refused.message}'
-            self.stdout.write(f'Test card ({card.kind}, {customer}) to {number}: {result}'
+            self.stdout.write(f'Test card as a {yc.card_format()} ({card.kind}, {customer}) to {number}: {result}'
                               + (f' ({detail})' if detail else '')
                               + f'\n  Hi {card.first_name or "there"}, thank you for being with Farhat Printing Press '
                               f'in {year}! ...\n  Button: View your card -> https://{yc.host()}/y/{card.code}')
@@ -77,6 +77,8 @@ class Command(BaseCommand):
                 f'  {ordered} get their year, {len(todo) - ordered} get the thank-you card.\n'
                 f'  Left out: {yc.light_records()} records Octos made from WhatsApp chats alone (not registered).\n'
                 f'  Sent today so far: {yc.sent_today(year)} of {yc.daily_limit()}. Nothing was sent.\n'
+                f'  As: their own {yc.card_format()} (YEAR_CARD_FORMAT), message '
+                f'{yc.TEMPLATE_VIDEO if yc.card_format() == "video" else yc.TEMPLATE}.\n'
                 f'  On its own: each morning at 10:00 from 18 December, {yc.daily_limit()} a day, until everyone has one.\n'
                 f'  Test first:  python manage.py year_end_cards --test YOUR_PHONE\n'
                 f'  By hand:     python manage.py year_end_cards --send --limit 250')

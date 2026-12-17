@@ -33,7 +33,7 @@ START_TEMPLATES = {
                         'your business, and it was a pleasure working on it for you \U0001F64F'),
 }
 # Marketing, by WhatsApp's rules: never sent to a customer who asked not to be.
-MARKETING_TEMPLATES = {'reconnect', 'year_end_card'}
+MARKETING_TEMPLATES = {'reconnect', 'year_end_card', 'year_end_card_video'}
 
 MEDIA_TEMPLATES = {
     'receipt_ready': {
@@ -57,6 +57,15 @@ MEDIA_TEMPLATES = {
         'header': 'IMAGE',
         'text': ('Hi {1}, thank you for being with Farhat Printing Press in {2}! '
                  'We made you a little thank-you card. Afehyia pa! \u2728'),
+        'example': ['Ama', '2026'],
+        'url_button': ('View your card', '/y/', 'AB12CD34'),
+    },
+    # The same card as a short video of their year (17 Dec 2026): Khofi
+    # wanted customers to feel it move in the chat (year_card_video.py).
+    'year_end_card_video': {
+        'header': 'VIDEO',
+        'text': ('Hi {1}, thank you for being with Farhat Printing Press in {2}! '
+                 'We made you a little thank-you video. Press play \u25b6\ufe0f Afehyia pa! \u2728'),
         'example': ['Ama', '2026'],
         'url_button': ('View your card', '/y/', 'AB12CD34'),
     },

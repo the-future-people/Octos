@@ -17,7 +17,8 @@ from apps.storefront.models import YearCard
 from apps.storefront.services import year_card as yc
 
 
-@override_settings(MNOTIFY_API_KEY='k', MNOTIFY_SENDER_ID='FarhatPrint', STOREFRONT_HOST='print-octos.vercel.app')
+@override_settings(MNOTIFY_API_KEY='k', MNOTIFY_SENDER_ID='FarhatPrint', STOREFRONT_HOST='print-octos.vercel.app',
+                   YEAR_CARD_FORMAT='picture')
 class YearCardTests(TestCase):
 
     @classmethod
@@ -191,7 +192,8 @@ class SubmitTheCardTests(TestCase):
                 return self._data
 
         at_meta = ['order_ready', 'job_question', 'proforma_ready', 'general_followup', 'reconnect',
-                   'thank_you_order', 'owner_update', 'receipt_ready', 'invoice_due', 'account_statement']
+                   'thank_you_order', 'owner_update', 'receipt_ready', 'invoice_due', 'account_statement',
+                   'year_end_card_video', 'invoice_reminder']
         listed = Reply({'data': [{'name': n, 'status': 'APPROVED'} for n in at_meta]})
         posted = []
 
@@ -220,7 +222,52 @@ class SubmitTheCardTests(TestCase):
         self.assertTrue(button['url'].endswith('/y/{{1}}'))
 
 
-@override_settings(STOREFRONT_HOST='print-octos.vercel.app', YEAR_CARD_DAILY=2)
+    @override_settings(WHATSAPP_ACCESS_TOKEN='t', WHATSAPP_BUSINESS_ACCOUNT_ID='waba', WHATSAPP_APP_ID='app')
+    def test_the_video_card_goes_to_meta_as_a_video(self):
+        """year_end_card_video (17 Dec 2026): a VIDEO header with a sample video, marketing, the same button."""
+        import json
+        import requests
+
+        class Reply:
+            def __init__(self, data):
+                self.status_code, self._data, self.text = 200, data, json.dumps(data)
+
+            def json(self):
+                return self._data
+
+        at_meta = ['order_ready', 'job_question', 'proforma_ready', 'general_followup', 'reconnect',
+                   'thank_you_order', 'owner_update', 'receipt_ready', 'invoice_due', 'account_statement',
+                   'year_end_card', 'invoice_reminder']
+        uploads, posted = [], []
+
+        def post(url, **kwargs):
+            posted.append((url, kwargs.get('json')))
+            if url.endswith('/uploads'):
+                uploads.append(kwargs.get('params') or {})
+                return Reply({'id': 'upload:1'})
+            if 'upload:' in url:
+                return Reply({'h': 'VIDEO_HANDLE'})
+            return Reply({'status': 'PENDING'})
+
+        with mock.patch.object(requests, 'get', return_value=Reply({'data': [{'name': n, 'status': 'APPROVED'} for n in at_meta]})), \
+                mock.patch.object(requests, 'post', post), \
+                mock.patch('apps.communications.management.commands.whatsapp_templates._sample_card_video',
+                           return_value=(b'\x00\x00\x00\x18ftypmp42', 'video/mp4')):
+            call_command('whatsapp_templates', '--submit', stdout=__import__('io').StringIO())
+
+        sent = [(u, b) for u, b in posted if b and b.get('name') == 'year_end_card_video']
+        self.assertEqual(len(sent), 1)
+        url, body = sent[0]
+        self.assertTrue(url.endswith('/waba/message_templates'))
+        self.assertEqual(body['category'], 'MARKETING')
+        self.assertEqual(body['components'][0], {'type': 'HEADER', 'format': 'VIDEO',
+                                                 'example': {'header_handle': ['VIDEO_HANDLE']}})
+        self.assertIn('Press play', body['components'][1]['text'])
+        self.assertTrue(body['components'][2]['buttons'][0]['url'].endswith('/y/{{1}}'))
+        self.assertIn('video/mp4', str(uploads))
+
+
+@override_settings(STOREFRONT_HOST='print-octos.vercel.app', YEAR_CARD_DAILY=2, YEAR_CARD_FORMAT='picture')
 @mock.patch('apps.communications.services.owner_line.tell')
 @mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
 class DailyBatchTests(TestCase):
@@ -298,3 +345,117 @@ class DailyBatchTests(TestCase):
         s = entry['schedule']
         self.assertEqual((s.hour, s.minute, s.month_of_year), ({10}, {0}, {12}))
         self.assertEqual(s.day_of_month, set(range(18, 32)))
+
+
+class VideoCardTests(TestCase):
+    """The card as their own short video (17 Dec 2026)."""
+
+    def card(self, first_name='Akosua', kind='ORDERED'):
+        from types import SimpleNamespace
+        stats = {'orders': 37, 'favourite': 'A4 Colour', 'first_month': 'March',
+                 'biggest_month': 'October', 'biggest_count': 9} if kind == 'ORDERED' else {}
+        return SimpleNamespace(code='VID12345', year=2026, first_name=first_name, kind=kind, stats=stats)
+
+    def test_a_real_mp4_for_both_cards(self):
+        import shutil
+        import subprocess
+        import tempfile
+
+        from apps.storefront.services.year_card_video import render
+        if not shutil.which('ffprobe'):
+            self.skipTest('no ffprobe here')
+        for card in (self.card(), self.card('', 'FAMILY')):
+            mp4 = render(card, seconds=1.5)
+            self.assertEqual(mp4[4:8], b'ftyp')
+            self.assertLess(len(mp4), 16 * 1024 * 1024)            # Meta's limit for a video header
+            with tempfile.NamedTemporaryFile(suffix='.mp4') as f:
+                f.write(mp4)
+                f.flush()
+                probe = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+                                        'stream=codec_name,width,height,pix_fmt', '-of', 'csv=p=0', f.name],
+                                       capture_output=True, text=True).stdout.strip()
+            self.assertEqual(probe, 'h264,720,1280,yuv420p')       # what WhatsApp plays
+
+    @override_settings(STOREFRONT_HOST='print-octos.vercel.app')
+    @mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+    def test_sent_as_the_video_message(self, send):
+        customer = CustomerProfile.objects.create(phone='0559000801', first_name='Akosua', last_name='Mensah')
+        card = yc.card_for(customer, 2026)
+        with mock.patch('apps.storefront.services.year_card_video.render', return_value=b'\x00\x00\x00\x18ftypmp42') as render:
+            result, detail = yc.send_whatsapp(card, '+233559000801')
+        self.assertEqual((result, detail), ('sent', ''))
+        render.assert_called_once()
+        self.assertEqual(send.call_args.args[1], 'year_end_card_video')
+        self.assertEqual(send.call_args.kwargs['video'], b'\x00\x00\x00\x18ftypmp42')
+        self.assertEqual(send.call_args.kwargs['url_suffixes'], [card.code])
+        card.refresh_from_db()
+        self.assertIsNotNone(card.sent_at)
+
+    @override_settings(STOREFRONT_HOST='print-octos.vercel.app')
+    @mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+    def test_the_picture_goes_when_the_video_cannot_be_made(self, send):
+        customer = CustomerProfile.objects.create(phone='0559000802', first_name='Kwabena', last_name='Asare')
+        card = yc.card_for(customer, 2026)
+        with mock.patch('apps.storefront.services.year_card_video.render', side_effect=RuntimeError('no ffmpeg')):
+            result, detail = yc.send_whatsapp(card, '+233559000802')
+        self.assertEqual(result, 'sent')
+        self.assertIn('picture', detail)
+        self.assertEqual(send.call_args.args[1], 'year_end_card')
+        self.assertIn('image', send.call_args.kwargs)
+
+    @override_settings(YEAR_CARD_FORMAT='picture', STOREFRONT_HOST='print-octos.vercel.app')
+    @mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+    def test_picture_when_chosen(self, send):
+        customer = CustomerProfile.objects.create(phone='0559000803', first_name='Esi', last_name='Ofori')
+        with mock.patch('apps.storefront.services.year_card_video.render') as render:
+            yc.send_whatsapp(yc.card_for(customer, 2026), '+233559000803')
+        render.assert_not_called()
+        self.assertEqual(send.call_args.args[1], 'year_end_card')
+
+
+@override_settings(STOREFRONT_HOST='print-octos.vercel.app', YEAR_CARD_DAILY=5, YEAR_CARD_FORMAT='picture')
+@mock.patch('apps.communications.services.owner_line.tell')
+@mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+class ChunkedMorningTests(TestCase):
+    """The morning in chunks, told once at its end (17 Dec 2026)."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        for i in range(7):
+            CustomerProfile.objects.create(phone=f'05590009{i:02d}', first_name=f'Yaa{i}', last_name='Owusu')
+
+    def tearDown(self):
+        from django.core.cache import cache
+        cache.clear()                                  # the morning's tally lives there
+
+    def on(self, day, hour=10):
+        when = timezone.make_aware(datetime(2026, 12, day, hour, 0))
+        return mock.patch('django.utils.timezone.now', return_value=when)
+
+    def test_chunks_until_the_days_limit_then_one_message(self, send, tell):
+        with self.on(18):
+            first = yc.todays_batch(chunk=2)
+            self.assertTrue(first['more'])
+            tell.assert_not_called()
+            second = yc.todays_batch(chunk=2)
+            self.assertTrue(second['more'])
+            last = yc.todays_batch(chunk=2)
+        self.assertFalse(last['more'])                 # the day's 5 are used
+        self.assertEqual(send.call_count, 5)
+        self.assertEqual(tell.call_count, 1)
+        self.assertIn('sent 5 this morning', tell.call_args.args[1])
+        self.assertIn('2 still to go', tell.call_args.args[1])
+
+    def test_the_task_runs_again_for_the_next_chunk_and_never_twice_at_once(self, send, tell):
+        from django.core.cache import cache
+
+        from apps.storefront import tasks
+        with self.on(18), mock.patch.object(tasks.send_year_end_cards, 'apply_async') as again, \
+                mock.patch.object(yc, 'CHUNK', 2):
+            tasks.send_year_end_cards()
+        again.assert_called_once()
+        cache.add('year-cards-running', 1, 60)
+        with self.on(18), mock.patch('apps.storefront.services.year_card.todays_batch') as batch:
+            self.assertIsNone(tasks.send_year_end_cards())
+        batch.assert_not_called()

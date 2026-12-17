@@ -10,6 +10,7 @@ orders, and only what is true for them.
 A customer with no orders that year gets the FAMILY card: no figures.
 """
 
+import logging
 import secrets
 from collections import Counter
 from datetime import date
@@ -18,6 +19,8 @@ from django.conf import settings
 from django.db.models.functions import TruncMonth
 
 from apps.storefront.services.welcome import business_name, first_name
+
+logger = logging.getLogger(__name__)
 
 KIND_PREFIX = 'yearcard'
 MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -148,6 +151,12 @@ def light_records():
 
 
 TEMPLATE = 'year_end_card'
+TEMPLATE_VIDEO = 'year_end_card_video'      # the card as a short video (17 Dec 2026)
+
+
+def card_format():
+    """'video' (Khofi's choice, 17 Dec 2026) or 'picture': YEAR_CARD_FORMAT on Railway."""
+    return 'picture' if getattr(settings, 'YEAR_CARD_FORMAT', 'video') == 'picture' else 'video'
 
 
 def whatsapp_params(card):
@@ -157,9 +166,12 @@ def whatsapp_params(card):
 
 def send_whatsapp(card, number):
     """
-    The card on WhatsApp: its picture, the words, and the button to the
-    moving card. Returns ('sent' | 'opted out' | 'no chat', detail).
-    Raises WhatsAppError when Meta refuses.
+    The card on WhatsApp: their own video of it (or its picture), the
+    words, and the button to the moving card. Returns ('sent' | 'opted out'
+    | 'no chat', detail). Raises WhatsAppError when Meta refuses.
+
+    The video (17 Dec 2026) is made here, just before it goes. If it can't
+    be made, the picture goes instead, so nobody misses their card.
     """
     from django.utils import timezone
 
@@ -172,11 +184,23 @@ def send_whatsapp(card, number):
         return 'no chat', 'not a number WhatsApp can take, or marked spam'
     if chat.marketing_opt_out:
         return 'opted out', 'asked not to receive greetings'
-    send_template_to(chat, TEMPLATE, whatsapp_params(card), kind=text_kind(card.year),
-                     image=render(card), filename=f'Farhat-{card.year}-thank-you.png',
-                     url_suffixes=[card.code])
+    video, detail = None, ''
+    if card_format() == 'video':
+        from apps.storefront.services.year_card_video import render as render_video
+        try:
+            video = render_video(card)
+        except Exception:
+            logger.exception('Year-end video for card %s could not be made; sending the picture', card.code)
+            detail = 'the picture: the video could not be made'
+    if video is not None:
+        send_template_to(chat, TEMPLATE_VIDEO, whatsapp_params(card), kind=text_kind(card.year),
+                         video=video, filename=f'Farhat-{card.year}-thank-you.mp4', url_suffixes=[card.code])
+    else:
+        send_template_to(chat, TEMPLATE, whatsapp_params(card), kind=text_kind(card.year),
+                         image=render(card), filename=f'Farhat-{card.year}-thank-you.png',
+                         url_suffixes=[card.code])
     YearCard.objects.filter(pk=card.pk).update(sent_at=timezone.now())
-    return 'sent', ''
+    return 'sent', detail
 
 
 # ── Sending in daily batches (14 Dec 2026) ─────────────────────────────────
@@ -240,12 +264,21 @@ def send_batch(year, limit=0, pause=0.5, say=None):
     return counts
 
 
-def todays_batch(today=None):
+CHUNK = 25          # cards per run of the morning's task: each video takes seconds to make
+
+
+def todays_batch(today=None, chunk=None):
     """
     The morning's send, 18 to 31 December (the schedule's own dates; checked
     here too, so a January run can never make next year's cards early). Tells
     the owner on his line how it went. Returns the counts, or None.
+
+    With a chunk (17 Dec 2026), it sends that many and says whether there is
+    more for today (counts['more']); the task runs again for the next chunk,
+    so no single run lasts long. The morning is told once, at its end, with
+    the whole morning's numbers.
     """
+    from django.core.cache import cache
     from django.utils import timezone
 
     from apps.communications.models import OwnerMessage
@@ -258,7 +291,20 @@ def todays_batch(today=None):
     room = daily_limit() - sent_today(year)
     if room <= 0:
         return None
-    counts = send_batch(year, limit=room)
+    limit = min(room, chunk) if chunk else room
+    counts = send_batch(year, limit=limit)
+    used = counts['sent'] + counts['refused']
+    counts['more'] = bool(chunk and not counts['stopped'] and counts['left'] and used >= limit and room - used > 0)
+
+    tally_key = f'year-cards-tally:{today.isoformat()}'
+    tally = cache.get(tally_key) or {k: 0 for k in ('sent', 'refused', 'opted out', 'no chat')}
+    for k in tally:
+        tally[k] += counts[k]
+    if counts['more']:
+        cache.set(tally_key, tally, 24 * 3600)
+        return counts
+    cache.delete(tally_key)
+    counts = {**counts, **tally}
     if not any(counts[k] for k in ('sent', 'refused', 'opted out', 'no chat')) and not counts['stopped']:
         return counts          # everyone already has theirs: nothing to say
     if counts['stopped']:
