@@ -16,6 +16,7 @@ from collections import Counter
 from datetime import date
 
 from django.conf import settings
+from django.db.models import Q
 from django.db.models.functions import TruncMonth
 
 from apps.storefront.services.welcome import business_name, first_name
@@ -116,38 +117,49 @@ def card_page(card) -> dict:
     }
 
 
-def recipients():
-    """
-    Everyone registered, with a number WhatsApp can take (11 Dec 2026).
+def _light():
+    """A record Octos made on its own from a WhatsApp chat: a number and a WhatsApp first name, nothing typed."""
+    return Q(last_name='', company_name='', email='', preferred_branch__isnull=True)
 
-    Registered: a record someone filled in, at the counter, in the app or
-    through Octos. Left out are the light records Octos makes on its own
-    from a WhatsApp chat (just a number and a WhatsApp first name: no last
-    name, business, email or branch), and walk-ins. Numbers are read with
-    Octos's phone rule, so foreign customers are included.
-    """
-    from django.db.models import Q
 
+def _ordered_in(year):
+    """Customers with at least one live job that year (what their card is made from)."""
+    from apps.jobs.models import Job
+    return (Job.objects.filter(created_at__year=year).exclude(status__in=DEAD)
+            .exclude(customer__isnull=True).values('customer_id'))
+
+
+def recipients(year=None):
+    """
+    Everyone registered, and everyone who ordered that year, with a number
+    WhatsApp can take.
+
+    Registered (11 Dec 2026): a record someone filled in, at the counter, in
+    the app or through Octos. Ordered (18 Dec 2026): a light record Octos made
+    from a WhatsApp chat (just a number and a WhatsApp first name) is still a
+    customer when it has a job that year, usually an order taken on WhatsApp.
+    Left out are light records that only ever chatted, and walk-ins. Numbers
+    are read with Octos's phone rule, so foreign customers are included.
+    """
     from apps.core.phones import to_international
     from apps.customers.models import CustomerProfile
-    light = Q(last_name='', company_name='', email='', preferred_branch__isnull=True)
+    year = year or date.today().year
     seen = set()
     for c in (CustomerProfile.objects.filter(is_walkin=False).exclude(phone__isnull=True).exclude(phone='')
-              .exclude(light).order_by('created_at')):
+              .exclude(_light() & ~Q(id__in=_ordered_in(year))).order_by('created_at')):
         number = to_international(c.phone)
         if number and number not in seen:
             seen.add(number)
             yield c, number
 
 
-def light_records():
-    """How many records were left out as made from a chat alone (for the dry run)."""
-    from django.db.models import Q
-
+def light_records(year=None):
+    """How many records were left out as made from a chat alone, with no order that year (for the dry run)."""
     from apps.customers.models import CustomerProfile
-    return (CustomerProfile.objects.filter(is_walkin=False, last_name='', company_name='', email='',
-                                           preferred_branch__isnull=True)
-            .exclude(phone__isnull=True).exclude(phone='').count())
+    year = year or date.today().year
+    return (CustomerProfile.objects.filter(_light(), is_walkin=False)
+            .exclude(phone__isnull=True).exclude(phone='')
+            .exclude(id__in=_ordered_in(year)).count())
 
 
 TEMPLATE = 'year_end_card'
@@ -224,10 +236,10 @@ def sent_today(year):
 
 
 def still_to_send(year):
-    """Everyone registered whose card hasn't gone yet, as (customer, number)."""
+    """Everyone due a card (recipients) whose card hasn't gone yet, as (customer, number)."""
     from apps.storefront.models import YearCard
     sent = set(YearCard.objects.filter(year=year, sent_at__isnull=False).values_list('customer_id', flat=True))
-    return [(c, n) for c, n in recipients() if c.pk not in sent]
+    return [(c, n) for c, n in recipients(year) if c.pk not in sent]
 
 
 def send_batch(year, limit=0, pause=0.5, say=None):
@@ -314,7 +326,7 @@ def todays_batch(today=None, chunk=None):
         body = (f"Year-end cards: sent {counts['sent']} this morning. {counts['left']} still to go; "
                 f"the next {daily_limit()} go tomorrow morning.")
     else:
-        body = f"Year-end cards: sent {counts['sent']} this morning. Everyone registered now has their card."
+        body = f"Year-end cards: sent {counts['sent']} this morning. Every customer due a card now has theirs."
     extra = [f"{counts[k]} {k}" for k in ('refused', 'opted out', 'no chat') if counts[k]]
     if extra:
         body += f" ({', '.join(extra)}.)"

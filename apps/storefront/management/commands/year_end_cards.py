@@ -4,7 +4,7 @@ WhatsApp only; the SMS link card is retired).
 
   python manage.py year_end_cards                       dry run: who gets which card
   python manage.py year_end_cards --test 0556244194      one real card to that phone (a sample customer's year)
-  python manage.py year_end_cards --send                 everyone registered, once each
+  python manage.py year_end_cards --send                 everyone due a card, once each
   python manage.py year_end_cards --send --limit 200     at most 200 this run (WhatsApp's daily limit)
 
 On its own (14 Dec 2026): every morning at 10:00 from 18 to 31 December,
@@ -66,16 +66,16 @@ class Command(BaseCommand):
                               f'in {year}! ...\n  Button: View your card -> https://{yc.host()}/y/{card.code}')
             return
 
-        people = list(yc.recipients())
+        people = list(yc.recipients(year))
         todo = yc.still_to_send(year)
 
         if not opts['send']:
             ordered = sum(1 for c, _ in todo if yc.year_of(c, year))
             self.stdout.write(
-                f'DRY RUN for {year}: {len(people)} registered customers, {len(people) - len(todo)} already sent, '
+                f'DRY RUN for {year}: {len(people)} customers (registered, or ordered in {year}), {len(people) - len(todo)} already sent, '
                 f'{len(todo)} to send.\n'
                 f'  {ordered} get their year, {len(todo) - ordered} get the thank-you card.\n'
-                f'  Left out: {yc.light_records()} records Octos made from WhatsApp chats alone (not registered).\n'
+                f'  Left out: {yc.light_records(year)} records Octos made from WhatsApp chats alone, with no order in {year}.\n'
                 f'  Sent today so far: {yc.sent_today(year)} of {yc.daily_limit()}. Nothing was sent.\n'
                 f'  As: their own {yc.card_format()} (YEAR_CARD_FORMAT), message '
                 f'{yc.TEMPLATE_VIDEO if yc.card_format() == "video" else yc.TEMPLATE}.\n'

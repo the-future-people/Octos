@@ -97,6 +97,23 @@ class YearCardTests(TestCase):
         self.assertNotIn(chat_only.pk, who)
         self.assertNotIn(walkin.pk, who)
 
+    def test_a_chat_record_that_ordered_this_year_gets_a_card(self):
+        # 18 Dec 2026: 205 of the 224 chat records had ordered (on WhatsApp); only those who just chatted stay out.
+        ordered = CustomerProfile.objects.create(phone='0559000040', first_name='Efua')
+        self.job(ordered, datetime(2026, 5, 2), self.banner)
+        only_cancelled = CustomerProfile.objects.create(phone='0559000041', first_name='Yaw')
+        self.job(only_cancelled, datetime(2026, 5, 2), self.banner, status='CANCELLED')
+        last_year = CustomerProfile.objects.create(phone='0559000042', first_name='Akos')
+        self.job(last_year, datetime(2025, 5, 2), self.banner)
+        chatted = CustomerProfile.objects.create(phone='0559000043', first_name='Kojo')
+        who = {c.pk for c, _ in yc.recipients(2026)}
+        self.assertIn(ordered.pk, who)
+        self.assertNotIn(only_cancelled.pk, who)
+        self.assertNotIn(last_year.pk, who)
+        self.assertNotIn(chatted.pk, who)
+        self.assertEqual(yc.light_records(2026), 3)
+        self.assertEqual(yc.card_for(ordered, 2026).kind, YearCard.ORDERED)
+
     @mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
     def test_send_is_on_whatsapp_once_each_and_a_dry_run_sends_nothing(self, send):
         self.customer('0559000006')
@@ -301,7 +318,7 @@ class DailyBatchTests(TestCase):
         with self.on(12, 19):
             second = yc.todays_batch()
         self.assertEqual((second['sent'], second['left']), (1, 0))
-        self.assertIn('Everyone registered now has their card', tell.call_args.args[1])
+        self.assertIn('Every customer due a card now has theirs', tell.call_args.args[1])
         with self.on(12, 20):
             third = yc.todays_batch()
         self.assertEqual(third['sent'], 0)
