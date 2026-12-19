@@ -27,6 +27,8 @@ import tempfile
 from django.conf import settings
 from django.utils import timezone
 
+from apps.communications.assistant import health
+
 logger = logging.getLogger(__name__)
 
 MAX_IMAGES = 6            # pictures shown to the model per look
@@ -198,8 +200,8 @@ def _identify_turns(client, messages, tools):
     """The identify call, carrying on when a long search pauses the turn."""
     extra = {'tools': tools} if tools else {}
     for _ in range(3):
-        response = client.messages.create(model=settings.OCTOS_ASSISTANT_MODEL, max_tokens=1200, system=IDENTIFY,
-                                          messages=messages, **extra)
+        response = health.create(client, model=settings.OCTOS_ASSISTANT_MODEL, max_tokens=1200, system=IDENTIFY,
+                                 messages=messages, **extra)
         if response.stop_reason != 'pause_turn':
             break
         messages.append({'role': 'assistant', 'content': response.content})
@@ -264,8 +266,8 @@ def can_do(identity, note='', branches=()):
     client = _client()
     response = None
     for _ in range(TOOL_ROUNDS):
-        response = client.messages.create(model=settings.OCTOS_ASSISTANT_MODEL, max_tokens=1200, system=CAN_DO,
-                                          tools=specs, messages=messages)
+        response = health.create(client, model=settings.OCTOS_ASSISTANT_MODEL, max_tokens=1200, system=CAN_DO,
+                                 tools=specs, messages=messages)
         uses = [b for b in response.content if getattr(b, 'type', '') == 'tool_use']
         if not uses:
             break

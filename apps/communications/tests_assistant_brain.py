@@ -172,6 +172,18 @@ class BrainTests(TestCase):
         self.assertIn('API down', run.error)
         self.assertIn(self.sent().get().body, (brain.HOLDING, brain.HOLDING_CLOSED))
 
+    @patch('apps.communications.services.owner_line.tell')
+    def test_no_credit_still_holds_and_the_owner_is_told(self, tell):
+        # 19 Dec 2026: the credit ran out and the owner found out from the chats.
+        from django.core.cache import cache
+        from apps.communications.tests_ai_health import no_credit
+        self.addCleanup(cache.clear)
+        run = self.run_with(Model(error=no_credit()))
+        self.assertEqual(run.decision, AssistantRun.FAILED)
+        self.assertIn(self.sent().get().body, (brain.HOLDING, brain.HOLDING_CLOSED))
+        self.assertEqual(tell.call_count, 1)
+        self.assertIn('credit has run out', tell.call_args.args[1])
+
     def test_a_reply_cut_off_mid_sentence_is_never_sent(self):
         run = self.run_with(Model(says(text('For 5 sets of A3 colour, one side, 10 p'), stop='max_tokens')))
         self.assertEqual(run.decision, AssistantRun.FAILED)

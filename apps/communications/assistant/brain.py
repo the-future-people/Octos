@@ -28,7 +28,7 @@ from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.communications.assistant import checker, counter, prompt, tools
+from apps.communications.assistant import checker, counter, health, prompt, tools
 from apps.communications.models import AssistantRun, Conversation, Message
 
 logger = logging.getLogger(__name__)
@@ -879,7 +879,8 @@ def _converse(conversation, ctx, run, note=''):
             if isinstance(messages[-1]['content'], str):
                 messages[-1]['content'] = [{'type': 'text', 'text': messages[-1]['content']}]
             messages[-1]['content'].append({'type': 'text', 'text': LAST_ROUND_NOTE})
-        response = client.messages.create(
+        response = health.create(
+            client,
             model=settings.OCTOS_ASSISTANT_MODEL,
             max_tokens=MAX_TOKENS,
             system=system,

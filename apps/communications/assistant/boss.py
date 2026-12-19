@@ -40,7 +40,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 
-from apps.communications.assistant import boss_tools as look, checker
+from apps.communications.assistant import boss_tools as look, checker, health
 from apps.communications.models import OwnerMessage
 
 logger = logging.getLogger(__name__)
@@ -712,8 +712,8 @@ def _converse(turns, calls, sent, usage, message, now):
     for round_number in range(MAX_ROUNDS):
         if round_number:
             _typing(message)
-        response = client.messages.create(
-            model=model(), max_tokens=MAX_TOKENS, system=system, tools=TOOL_SPECS,
+        response = health.create(
+            client, model=model(), max_tokens=MAX_TOKENS, system=system, tools=TOOL_SPECS,
             messages=messages, cache_control={'type': 'ephemeral'},
         )
         u = response.usage
