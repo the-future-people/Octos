@@ -388,6 +388,11 @@ def _apply_status(status):
         from apps.communications.models import OwnerMessage
         OwnerMessage.objects.filter(external_id=wamid).update(status=OwnerMessage.FAILED, error=reason[:500])
         logger.warning('WhatsApp message %s failed: %s', wamid, reason)
+        if updated and sent is not None and sent.kind.startswith('yearcard-'):
+            # A year-end card Meta took, then refused: back in the queue when it may pass (20 Dec 2026).
+            from django.db import transaction
+            from apps.storefront.services import year_card
+            transaction.on_commit(lambda pk=sent.pk: year_card.refused(Message.objects.get(pk=pk)))
         if updated and sent is not None and sent.kind == 'receipt':
             # The receipt goes by SMS instead (Abraham, 1 Dec 2026).
             from django.db import transaction

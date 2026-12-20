@@ -26,6 +26,13 @@ class YearCard(models.Model):
     stats = models.JSONField(default=dict, blank=True)
 
     sent_at = models.DateTimeField(null=True, blank=True)
+    # Meta refusing a card after taking it (20 Dec 2026: 110 cards came back "131048: Spam rate
+    # limit hit"). A refusal Meta may lift puts the card back in the queue for a later morning;
+    # one it won't (no WhatsApp, Meta's experiment) is kept here for another way to reach them.
+    tried_at = models.DateTimeField(null=True, blank=True)     # the last time WhatsApp took it (counts toward that day)
+    refusals = models.PositiveSmallIntegerField(default=0)
+    refused = models.CharField(max_length=200, blank=True)
+    retry_on = models.DateField(null=True, blank=True)
     opened_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

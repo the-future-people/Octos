@@ -6,6 +6,11 @@ WhatsApp only; the SMS link card is retired).
   python manage.py year_end_cards --test 0556244194      one real card to that phone (a sample customer's year)
   python manage.py year_end_cards --send                 everyone due a card, once each
   python manage.py year_end_cards --send --limit 200     at most 200 this run (WhatsApp's daily limit)
+  python manage.py year_end_cards --requeue-refused      cards Meta took then refused go back in the queue
+
+A card Meta takes and then refuses for a reason that may pass (131048: its
+spam rate limit on a burst of marketing) goes back in the queue on its own,
+from the next morning, after those never tried (20 Dec 2026).
 
 On its own (14 Dec 2026): every morning at 10:00 from 18 to 31 December,
 YEAR_CARD_DAILY (250) a day until everyone has theirs; the owner hears how
@@ -34,6 +39,8 @@ class Command(BaseCommand):
         parser.add_argument('--send', action='store_true', help='Send to everyone registered.')
         parser.add_argument('--limit', type=int, default=0, help='At most this many this run.')
         parser.add_argument('--pause', type=float, default=0.5, help='Seconds between messages.')
+        parser.add_argument('--requeue-refused', action='store_true',
+                            help='Put cards Meta refused after taking them back in the queue (once each).')
 
     def handle(self, *args, **opts):
         from apps.communications.services.whatsapp_client import WhatsAppError
@@ -66,15 +73,26 @@ class Command(BaseCommand):
                               f'in {year}! ...\n  Button: View your card -> https://{yc.host()}/y/{card.code}')
             return
 
+        if opts['requeue_refused']:
+            counts = yc.requeue_refused(year)
+            self.stdout.write(f"Back in the queue: {counts['requeued']} (from tomorrow morning, after those never tried). "
+                              f"Kept as sent, as WhatsApp won't take them: {counts['noted']}. "
+                              f"Already handled: {counts['']}.")
+            return
+
         people = list(yc.recipients(year))
         todo = yc.still_to_send(year)
+        due = yc.waiting(year)
 
         if not opts['send']:
             ordered = sum(1 for c, _ in todo if yc.year_of(c, year))
             self.stdout.write(
-                f'DRY RUN for {year}: {len(people)} customers (registered, or ordered in {year}), {len(people) - len(todo)} already sent, '
-                f'{len(todo)} to send.\n'
-                f'  {ordered} get their year, {len(todo) - ordered} get the thank-you card.\n'
+                f'DRY RUN for {year}: {len(people)} customers (registered, or ordered in {year}), {len(people) - due} already sent, '
+                f'{due} to send.\n'
+                f'  Of those, {due - len(todo)} were refused by Meta and wait for a later morning.\n'
+                f'  {ordered} of the {len(todo)} sendable now get their year, {len(todo) - ordered} the thank-you card.\n'
+                f'  WhatsApp would not take: {YearCard.objects.filter(year=year, sent_at__isnull=False).exclude(refused="").count()} '
+                f'(kept with the reason, for another way to reach them).\n'
                 f'  Left out: {yc.light_records(year)} records Octos made from WhatsApp chats alone, with no order in {year}.\n'
                 f'  Sent today so far: {yc.sent_today(year)} of {yc.daily_limit()}. Nothing was sent.\n'
                 f'  As: their own {yc.card_format()} (YEAR_CARD_FORMAT), message '

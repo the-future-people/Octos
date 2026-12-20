@@ -476,3 +476,121 @@ class ChunkedMorningTests(TestCase):
         with self.on(18), mock.patch('apps.storefront.services.year_card.todays_batch') as batch:
             self.assertIsNone(tasks.send_year_end_cards())
         batch.assert_not_called()
+
+
+@override_settings(STOREFRONT_HOST='print-octos.vercel.app', YEAR_CARD_DAILY=2, YEAR_CARD_FORMAT='picture')
+@mock.patch('apps.communications.services.owner_line.tell')
+@mock.patch('apps.communications.services.whatsapp_outbound.send_template_to')
+class RefusedCardTests(TestCase):
+    """
+    20 Dec 2026: Meta took 138 cards, then refused them (110 for its spam rate
+    limit), and they counted as sent. Now a refusal that may pass goes back in
+    the queue for a later morning; one that won't keeps its reason.
+    """
+
+    def on(self, day, hour=10):
+        return mock.patch('django.utils.timezone.now',
+                          return_value=timezone.make_aware(datetime(2026, 12, day, hour, 0)))
+
+    def people(self, n):
+        return [CustomerProfile.objects.create(phone=f'05590008{i:02d}', first_name=f'Esi{i}', last_name='Owusu')
+                for i in range(n)]          # made-up numbers
+
+    def meta_refused(self, customer, code, title, wamid='wamid.Y1'):
+        """The card's message as Meta's webhook leaves it: failed, with the reason."""
+        from apps.communications.models import Message
+        from apps.communications.services import whatsapp_inbound
+        from apps.communications.services.whatsapp_outbound import chat_for_phone
+        from apps.core.phones import to_international
+        chat = chat_for_phone(to_international(customer.phone), customer.first_name)     # the card's chat
+        message = Message.objects.create(conversation=chat, direction=Message.OUTBOUND, channel=Message.WHATSAPP,
+                                         kind=yc.text_kind(2026), external_id=wamid, body='Hi')
+        with self.captureOnCommitCallbacks(execute=True):
+            whatsapp_inbound._apply_status({'id': wamid, 'status': 'failed',
+                                            'errors': [{'code': code, 'title': title}]})
+        message.refresh_from_db()
+        return message
+
+    def test_a_spam_limit_refusal_goes_back_in_the_queue_from_tomorrow_after_the_rest(self, send, tell):
+        first, second, third = self.people(3)
+        with self.on(19):
+            yc.todays_batch()                                     # 2 a day: first and second
+        with self.on(19, hour=10):
+            self.meta_refused(first, 131048, 'Spam rate limit hit')
+        card = YearCard.objects.get(customer=first)
+        self.assertIsNone(card.sent_at)
+        self.assertEqual((card.refusals, card.retry_on.isoformat()), (1, '2026-12-20'))
+        self.assertIn('131048', card.refused)
+        with self.on(19, hour=15):
+            self.assertEqual(yc.sent_today(2026), 2)              # it still used up a place today
+            self.assertEqual([c for c, _ in yc.still_to_send(2026)], [third])     # not again today
+            self.assertIsNone(yc.todays_batch())
+        with self.on(20):
+            self.assertEqual([c for c, _ in yc.still_to_send(2026)], [third, first])   # never tried first
+            counts = yc.todays_batch()
+        self.assertEqual((counts['sent'], counts['left']), (2, 0))
+        self.assertIsNotNone(YearCard.objects.get(customer=first).sent_at)
+
+    def test_a_number_whatsapp_cant_reach_stays_counted_with_its_reason(self, send, tell):
+        customer, = self.people(1)
+        with self.on(19):
+            yc.todays_batch()
+            self.meta_refused(customer, 131026, 'Message undeliverable')
+        card = YearCard.objects.get(customer=customer)
+        self.assertIsNotNone(card.sent_at)
+        self.assertEqual((card.refusals, card.refused), (0, '131026: Message undeliverable'))
+        self.assertEqual(yc.waiting(2026), 0)
+
+    def test_three_refusals_and_it_stops_trying(self, send, tell):
+        customer, = self.people(1)
+        with self.on(19):
+            yc.todays_batch()
+        YearCard.objects.filter(customer=customer).update(refusals=yc.MAX_REFUSALS)
+        with self.on(19):
+            self.meta_refused(customer, 131048, 'Spam rate limit hit')
+        self.assertIsNotNone(YearCard.objects.get(customer=customer).sent_at)
+
+    def test_the_weekends_refusals_are_put_back_once_by_the_command(self, send, tell):
+        from io import StringIO
+        a, b = self.people(2)
+        with self.on(19):
+            yc.todays_batch()
+        with mock.patch('apps.storefront.services.year_card.refused', return_value=''):   # before this change
+            self.meta_refused(a, 131048, 'Spam rate limit hit', wamid='wamid.A')
+            self.meta_refused(b, 130472, "User's number is part of an experiment", wamid='wamid.B')
+        self.assertEqual(YearCard.objects.filter(sent_at__isnull=True).count(), 0)
+        out = StringIO()
+        with self.on(20, hour=18):
+            call_command('year_end_cards', '--requeue-refused', stdout=out)
+            self.assertIn('Back in the queue: 1', out.getvalue())
+            self.assertIn("won't take them: 1", out.getvalue())
+            call_command('year_end_cards', '--requeue-refused', stdout=out)   # again: nothing twice
+        self.assertIn('Back in the queue: 0', out.getvalue().splitlines()[-1])
+        self.assertEqual(YearCard.objects.get(customer=a).refusals, 1)
+        self.assertEqual(YearCard.objects.get(customer=a).retry_on.isoformat(), '2026-12-21')
+
+    def test_an_older_failure_after_a_resend_changes_nothing(self, send, tell):
+        customer, = self.people(1)
+        with self.on(19):
+            yc.todays_batch()
+        with mock.patch('apps.storefront.services.year_card.refused', return_value=''):
+            old = self.meta_refused(customer, 131048, 'Spam rate limit hit', wamid='wamid.OLD')
+        from apps.communications.models import Message
+        Message.objects.create(conversation=old.conversation, direction=Message.OUTBOUND,
+                               channel=Message.WHATSAPP, kind=old.kind, external_id='wamid.NEW', body='Hi')
+        self.assertEqual(yc.refused(old), '')
+        self.assertIsNotNone(YearCard.objects.get(customer=customer).sent_at)
+
+    def test_the_dry_run_says_who_waits_and_who_whatsapp_wont_take(self, send, tell):
+        from io import StringIO
+        a, b, c = self.people(3)
+        with self.on(19):
+            yc.todays_batch()
+            self.meta_refused(a, 131048, 'Spam rate limit hit', wamid='wamid.A')
+            self.meta_refused(b, 131026, 'Message undeliverable', wamid='wamid.B')
+            out = StringIO()
+            call_command('year_end_cards', stdout=out)
+        text = out.getvalue()
+        self.assertIn('1 already sent, 2 to send', text)
+        self.assertIn('Of those, 1 were refused by Meta and wait for a later morning', text)
+        self.assertIn('WhatsApp would not take: 1', text)

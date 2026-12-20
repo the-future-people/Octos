@@ -211,7 +211,8 @@ def send_whatsapp(card, number):
         send_template_to(chat, TEMPLATE, whatsapp_params(card), kind=text_kind(card.year),
                          image=render(card), filename=f'Farhat-{card.year}-thank-you.png',
                          url_suffixes=[card.code])
-    YearCard.objects.filter(pk=card.pk).update(sent_at=timezone.now())
+    now = timezone.now()
+    YearCard.objects.filter(pk=card.pk).update(sent_at=now, tried_at=now)
     return 'sent', detail
 
 
@@ -229,17 +230,124 @@ def daily_limit():
 
 
 def sent_today(year):
+    """
+    Cards WhatsApp took today, each one a new conversation against the day's
+    limit. Counted by when each was tried, not sent_at: a card Meta refuses
+    goes back in the queue, but it still used up a place today (20 Dec 2026).
+    """
     from django.utils import timezone
 
     from apps.storefront.models import YearCard
-    return YearCard.objects.filter(year=year, sent_at__date=timezone.localdate()).count()
+    return YearCard.objects.filter(year=year, tried_at__date=timezone.localdate()).count()
 
 
-def still_to_send(year):
-    """Everyone due a card (recipients) whose card hasn't gone yet, as (customer, number)."""
+def still_to_send(year, today=None):
+    """
+    Everyone due a card (recipients) whose card hasn't gone yet, as (customer,
+    number): first those never tried, then those Meta refused, once the day
+    they wait for has come.
+    """
+    from django.utils import timezone
+
+    from apps.storefront.models import YearCard
+    today = today or timezone.localdate()
+    cards = {c['customer_id']: c for c in YearCard.objects.filter(year=year).values(
+        'customer_id', 'sent_at', 'refusals', 'retry_on')}
+    todo = []
+    for customer, number in recipients(year):
+        card = cards.get(customer.pk)
+        if card and (card['sent_at'] or (card['retry_on'] and card['retry_on'] > today)):
+            continue
+        todo.append((card['refusals'] if card else 0, customer, number))
+    todo.sort(key=lambda row: row[0])          # stable: the queue's own order within each group
+    return [(customer, number) for _, customer, number in todo]
+
+
+def waiting(year):
+    """Everyone still due a card, including those Meta refused who wait for a later morning."""
     from apps.storefront.models import YearCard
     sent = set(YearCard.objects.filter(year=year, sent_at__isnull=False).values_list('customer_id', flat=True))
-    return [(c, n) for c, n in recipients(year) if c.pk not in sent]
+    return sum(1 for c, _ in recipients(year) if c.pk not in sent)
+
+
+# ── Meta refusing a card it took (20 Dec 2026) ────────────────────────────
+# Meta accepts the card, then a few seconds later the webhook says it was not
+# delivered. Some refusals pass: Meta throttling a burst of marketing (131048),
+# its throughput (130429) or "healthy ecosystem" (131049). Those cards go back
+# in the queue from tomorrow, at most MAX_REFUSALS times. Others won't pass on
+# WhatsApp (131026: the number can't receive it; 130472: Meta's experiment),
+# so the card stays counted and keeps the reason, for an SMS later.
+
+RETRY_LATER = ('131048', '130429', '131049')
+MAX_REFUSALS = 3
+
+
+def refused(message):
+    """
+    A card's message Meta failed: put the card back in the queue when the
+    refusal may pass, or note why. Returns 'requeued', 'noted' or ''.
+    """
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.communications.models import Message
+    from apps.storefront.models import YearCard
+
+    year = _year_of_kind(message.kind)
+    card = _card_for_message(message, year) if year else None
+    if card is None or card.sent_at is None:
+        return ''
+    newer = (Message.objects.filter(conversation=message.conversation, kind=message.kind,
+                                    direction=Message.OUTBOUND, created_at__gt=message.created_at).exists())
+    if newer:
+        return ''                      # an older try: the card has been sent again since
+    reason = (message.error or '')[:200]
+    code = reason.split(':', 1)[0].strip()
+    if code in RETRY_LATER and card.refusals < MAX_REFUSALS:
+        YearCard.objects.filter(pk=card.pk).update(
+            sent_at=None, refusals=card.refusals + 1, refused=reason,
+            retry_on=timezone.localdate() + timedelta(days=1))
+        return 'requeued'
+    YearCard.objects.filter(pk=card.pk).update(refused=reason)
+    return 'noted'
+
+
+def requeue_refused(year):
+    """Run refused() over the cards Meta has already failed this year (the weekend's, before this). Returns counts."""
+    from apps.communications.models import Message
+    counts = {'requeued': 0, 'noted': 0, '': 0}
+    for message in (Message.objects.filter(kind=text_kind(year), direction=Message.OUTBOUND,
+                                           status=Message.FAILED)
+                    .select_related('conversation').order_by('created_at')):
+        counts[refused(message)] += 1
+    return counts
+
+
+def _year_of_kind(kind):
+    prefix, _, year = (kind or '').partition('-')
+    return int(year) if prefix == KIND_PREFIX and year.isdigit() else None
+
+
+def _card_for_message(message, year):
+    """The card a message carried: by the chat's customer, else by the number."""
+    from apps.core.phones import to_international
+    from apps.storefront.models import YearCard
+
+    chat = message.conversation
+    if chat is None:
+        return None
+    if chat.customer_id:
+        card = YearCard.objects.filter(customer_id=chat.customer_id, year=year).first()
+        if card is not None:
+            return card
+    number = to_international(chat.contact_phone or '')
+    if not number:
+        return None
+    for card in YearCard.objects.filter(year=year).select_related('customer'):
+        if to_international(card.customer.phone or '') == number:
+            return card
+    return None
 
 
 def send_batch(year, limit=0, pause=0.5, say=None):
@@ -272,7 +380,7 @@ def send_batch(year, limit=0, pause=0.5, say=None):
             break
         if result in ('sent', 'refused'):
             time.sleep(pause)
-    counts['left'] = len(still_to_send(year))
+    counts['left'] = waiting(year)
     return counts
 
 
