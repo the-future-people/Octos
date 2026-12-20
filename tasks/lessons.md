@@ -1268,3 +1268,13 @@ against a fake API, checking where it sends, not only what.
 I gated be22e's commit on `manage.py test`; his settings point at the Docker host `db`,
 so the tests couldn't start and the commit didn't happen. Rule: his PowerShell gates on
 `manage.py check` (backend) and `npm run build` (web); tests run here before delivery.
+
+## Checked the wrong console, and a recovery that wasn't an alert (20 Dec 2026)
+The new Anthropic key went on web but not the worker. My checks ran in the web console,
+so they passed while the worker, which answers every chat, kept failing on the old key
+for a day. Rule: anything about Octos's replies or scheduled work is checked in the
+**worker** console, and its variables go on web and worker (beat too for schedules).
+Then "Octos is answering again" went out as an ANSWER, but the owner's line only keeps
+URGENT messages in mind as alerts, so a minute later Octos told him the credit had run
+out. Rule: a message that ends an alert is sent as the same kind as the alert, and a
+test reads boss._recent_alerts to prove Octos sees it.

@@ -101,7 +101,10 @@ def working(now=None):
     if missed:
         body += (f' {missed} chat{"s" if missed != 1 else ""} got the holding reply meanwhile and went to the team: '
                  'check they were answered.')
-    owner_line.tell(OwnerMessage.ANSWER, body, key=f'ai-back:{since}')
+    # An alert, like the one it answers: the owner's line keeps his latest alerts in mind, so
+    # Octos must see this one above "the credit has run out" (20 Dec 2026: it didn't, and
+    # Octos told him the credit had run out a minute after saying it was back).
+    owner_line.tell(OwnerMessage.URGENT, body, key=f'ai-back:{since}')
     return True
 
 

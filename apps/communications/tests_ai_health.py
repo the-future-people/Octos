@@ -13,7 +13,7 @@ try:                       # the HTTP library anthropic is built on (httpx2 from
 except ImportError:        # pragma: no cover
     import httpx as http
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.communications.assistant import health
@@ -95,7 +95,7 @@ class HealthTests(TestCase):
         self.assertEqual(self.call(), 'answer')
         self.assertEqual(tell.call_count, 2)
         kind, body = tell.call_args.args
-        self.assertEqual(kind, OwnerMessage.ANSWER)
+        self.assertEqual(kind, OwnerMessage.URGENT)       # so the owner's line sees it as the latest alert
         self.assertIn('answering customers again', body)
         self.assertNotIn('chat', body)            # no customer missed an answer
         self.call(no_credit())                    # down again later: told again
@@ -113,3 +113,26 @@ class HealthTests(TestCase):
         body = tell.call_args.args[1]
         self.assertIn('down for 1 h 35 min', body)
         self.assertIn('2 chats got the holding reply', body)
+
+
+class OwnersLineSeesTheRecoveryTests(TestCase):
+    """20 Dec 2026: Octos said it was back, then told the owner the credit had run out."""
+
+    def tearDown(self):
+        cache.clear()
+
+    @override_settings(OCTOS_OWNER_PHONE='0244000111')     # made up
+    def test_the_back_message_is_the_latest_alert_octos_keeps_in_mind(self):
+        from apps.communications.assistant import boss
+        from apps.communications.services import owner_line
+
+        with patch.object(owner_line, '_queue'):          # stored, not sent
+            try:
+                health.create(Client(no_credit()), model='m', max_tokens=1, messages=[])
+            except anthropic.BadRequestError:
+                pass
+            health.create(Client(), model='m', max_tokens=1, messages=[])
+        alerts = boss._recent_alerts(timezone.now() + timedelta(minutes=1))
+        self.assertGreaterEqual(len(alerts), 2, alerts)
+        self.assertIn('answering customers again', alerts[0])
+        self.assertIn('credit has run out', alerts[1])
